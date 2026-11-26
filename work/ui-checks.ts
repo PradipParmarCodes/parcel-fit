@@ -8,6 +8,7 @@ const declaredIds=new Set([...html.matchAll(/id="([^"]+)"/g)].map(m=>m[1]));
 const native=process.env.RENDER_CANVAS?createRequire(import.meta.url)('./render-tools/node_modules/@napi-rs/canvas'):null;
 import {build} from 'esbuild';
 import {freeHintsFor} from '../src/hints';
+import {routes} from '../src/routes';
 const result=await build({entryPoints:['src/main.ts'],bundle:true,write:false,format:'cjs',loader:{'.css':'empty'}});
 async function run(width:number,touch=false,reduced=false,height=width<761?780:820){
  let areaWidth=Math.min(1058,width-20),areaHeight=height-(height<540&&width/height>1.2?170:height<=520?233:width<761?260:300);
@@ -22,7 +23,7 @@ async function run(width:number,touch=false,reduced=false,height=width<761?780:8
  let now=1000;
  let lastFrame:FrameRequestCallback;
  const mapSheet=element('world-map-sheet'),mapTruck={style:{transform:''}};
- const mapHeight=5200;
+ const mapHeight=6200;
  const mapNodes:Record<string,unknown>={'.world-map':{clientWidth:width,clientHeight:mapHeight},'.world-map-truck':mapTruck,'.world-main-road-travelled':{setAttribute(){}}};
  mapSheet.clientHeight=Math.min(height-90,680);
  const mapStyles=new Map<string,string>();
@@ -90,8 +91,8 @@ async function run(width:number,touch=false,reduced=false,height=width<761?780:8
  element('settings-close').click();assert(!element('settings-dialog').open);
  // Level 1 is centered near the route's bottom, and every later stop is uphill.
  element('home-map').click();assertMapFocus(0);
- const stopPositions=Array.from({length:70},(_,ordinal)=>stopY(ordinal));
- assert(stopPositions[0]>90&&stopPositions[69]<10);
+ const stopPositions=Array.from({length:85},(_,ordinal)=>stopY(ordinal));
+ assert(stopPositions[0]>90&&stopPositions[84]<10);
  assert(stopPositions.slice(1).every((y,index)=>y<stopPositions[index]));
  assert(mapPadding('bottom')>0,'Level 1 needs map below the route to center the truck');
  mapSheet.scrollTop=0;
@@ -135,9 +136,9 @@ async function run(width:number,touch=false,reduced=false,height=width<761?780:8
  const totalLevels=read('levels.length');
  for(let level=0;level<totalLevels;level++){
  if(level===totalLevels-1){
-  element('game-home').click();assert.equal(element('home-level-label').textContent,'Level 70');
+  element('game-home').click();assert.equal(element('home-level-label').textContent,'Level 85');
   element('home-map').click();assertMapFocus(level);
-  assert(mapPadding('top')>0,'Level 70 needs map above the route to center the truck');
+  assert(mapPadding('top')>0,'Level 85 needs map above the route to center the truck');
   mapSheet.scrollTop=mapSheet.scrollHeight;
   element('map-recenter').click();assertTruckCentered();
   element('map-close').click();element('home-play').click();
@@ -154,7 +155,7 @@ async function run(width:number,touch=false,reduced=false,height=width<761?780:8
  assert(read('game.complete'));assert.equal(element('continue').disabled,true);
  assert.equal(read('newAchievements.some(a=>a.title==="First Delivery")'),level===0);
  assert.equal(read('newAchievements.some(a=>a.title==="Independent Courier")'),level===2);
- assert.equal(read('newPostcard!==null'),(level+1)%6===0,'Postcards should be awarded every six levels');if(!reduced)assert(read('particles.some(p=>p.shape==="ribbon")'));
+ assert.equal(read('newPostcard!==null'),(level+1)%6===0&&(level+1)/6<=routes.length,'Postcards should be awarded at route milestones');if(!reduced)assert(read('particles.some(p=>p.shape==="ribbon")'));
  const origin=read('driveOffset(performance.now())');now+=350;read(`render(${now})`);assert.equal(element('finish').open,reduced);now+=1450;read(`render(${now})`);if(nativeCanvas&&level===0&&!reduced)writeFileSync(`work/drive-${width}-moving.png`,nativeCanvas.toBuffer('image/png'));assert(read(`driveOffset(${now})`)>origin||reduced);assert.equal(element('finish').open,reduced);
  now+=1300;read(`render(${now})`);if(nativeCanvas&&level===0&&!reduced)writeFileSync(`work/drive-${width}-gone.png`,nativeCanvas.toBuffer('image/png'));assert(read('deliveryDone'));assert(element('finish').open);assert(read(`driveOffset(${now})>W`));
  if(level===0)assert.match(element('finish-achievements').innerHTML,/First Delivery/);
@@ -209,7 +210,7 @@ async function run(width:number,touch=false,reduced=false,height=width<761?780:8
  // Home has one continuous map of all stops and a separate filterable level list.
  element('game-home').click();element('home-map').click();
  assert(element('world-map-dialog').open);
- assert.equal((mapSheet.innerHTML.match(/data-world-stop=/g)||[]).length,70);
+ assert.equal((mapSheet.innerHTML.match(/data-world-stop=/g)||[]).length,85);
  assert.match(mapSheet.innerHTML,/Maple Depot/);
  assert.match(mapSheet.innerHTML,/Beacon Bay/);
  assert.match(mapSheet.innerHTML,/data-world-stop="0"[^>]*aria-current="step"/);
@@ -270,6 +271,6 @@ async function run(width:number,touch=false,reduced=false,height=width<761?780:8
  pointer('pointerdown',tb.x+(taught.p.x+lastCell[0]+.5)*tb.s,tb.y+(taught.p.y+lastCell[1]+.5)*tb.s);pointer('pointerup',tb.x+(taught.p.x+lastCell[0]+.5)*tb.s,tb.y+(taught.p.y+lastCell[1]+.5)*tb.s);assert(read(`game.state[${taught.id}]!==null`));assert.equal(read('game.state.filter(Boolean).length'),1);
  // A reload restores the final active level and its unfinished packing.
  const lastIndex=read('game.index'),lastState=read('JSON.stringify(game.state)');const reload=vm.createContext({...env});vm.runInContext(result.outputFiles[0].text,reload);assert.equal(vm.runInContext('game.index',reload),lastIndex);assert.equal(vm.runInContext('JSON.stringify(game.state)',reload),lastState);
- console.log(`PASS ${touch?'touch':'mouse'} UI (${width}×${height}${reduced?', reduced motion':''}): home, settings, centered bottom-to-top map travel, resume and recenter, selection, rotation, drag, overlap rejection, tray return, undo, restart, tap-to-place, all seventy completions, rightward drive-off, next delivery, blocked-layout hint and undo, guide, help, postcard milestones, replay without lost stamps, autosave, reload and resize`);
+ console.log(`PASS ${touch?'touch':'mouse'} UI (${width}×${height}${reduced?', reduced motion':''}): home, settings, centered bottom-to-top map travel, resume and recenter, selection, rotation, drag, overlap rejection, tray return, undo, restart, tap-to-place, all eighty-five completions, rightward drive-off, next delivery, blocked-layout hint and undo, guide, help, postcard milestones, replay without lost stamps, autosave, reload and resize`);
 }
 await run(1200);await run(390,true);await run(320,true,false,568);await run(320,true,false,420);await run(844,true,false,390);await run(390,true,true);

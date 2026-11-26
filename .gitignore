@@ -6,3 +6,6 @@ work/npm-cache/
 .aws/
 .env
 .env.*
+.DS_Store
+*.jks
+*.keystore

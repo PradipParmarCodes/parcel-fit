@@ -302,6 +302,21 @@ export const levelSpecs: LevelSpec[] = [
   {"name":"Skybridge crates","rows":["AAA#BC","DDAEBC","DDAEEC","DDFEEC","FFFFEC"],"turns":[3,1,0,2,1,3],"description":"A fixed roof beam divides the bay, but every parcel still has a path home.","theme":"aurora","chapter":"Aurora Post"},
   {"name":"Glacier crossroads","rows":["AABBCC","ADDBBC","ADEEBF","DDEEFF","DEEFFF"],"turns":[2,3,1,0,2,1],"description":"Place the broad centre pieces first, then close the four-way crossing.","theme":"aurora","chapter":"Aurora Post"},
   {"name":"The aurora run","rows":["AAABBC","ADDBBC","ADDEEC","FFDEEC","FFFFEC"],"turns":[0,1,2,3,1,2],"description":"The final delivery is a calm, precise fit beneath the northern sky.","theme":"aurora","chapter":"Aurora Post"},
+  {"name":"Afterglow zigzag","rows":["AAAAB","CBBBB","CCCCC","EDDDD","EEEEE"],"turns":[1,3,0,2,1],"description":"A winding route of five parcels hides a clean path through the last light.","theme":"aurora","chapter":"Aurora Post"},
+  {"name":"Cloudline crossing","rows":["AAAAAB","CBBBBB","CCCDDD","EEEEDD"],"turns":[0,2,1,3,2],"description":"Let the broad parcels meet at the ridge without sealing the lower lane.","theme":"aurora","chapter":"Aurora Post"},
+  {"name":"Polar braid","rows":["AAAAABB","CCCCBBB","CCDDDDD","EEEEEED"],"turns":[2,1,3,0,1],"description":"Five long shapes braid across a wide northern loading bay.","theme":"aurora","chapter":"Aurora Post"},
+  {"name":"Snowdrift shelves","rows":["AAAAB","CCBBB","CCCCD","DDDDD"],"turns":[1,0,2,3],"description":"Save the stepped shelf for last; the two corner pieces want opposite turns.","theme":"aurora","chapter":"Aurora Post"},
+  {"name":"Comet convoy","rows":["AAAAAB","CCCBBB","CCCDDD","EEEEDD","EFFFFF"],"turns":[3,1,2,0,1,2],"description":"A steel marker interrupts the convoy, leaving a comet-shaped pocket to solve.","theme":"aurora","chapter":"Aurora Post"},
+  {"name":"Frozen switchback","rows":["AAAABBB","CCCCCBB","CDDDDDE","FFFEEEE"],"turns":[1,3,0,2,1,3],"description":"Turn around one frozen marker while the long parcels climb the switchback.","theme":"aurora","chapter":"Aurora Post"},
+  {"name":"Whiteout windows","rows":["AAAA#","BBBBB","CCCCC","DDDDD","EEEEE"],"turns":[2,0,3,1,2],"description":"The first whiteout is calm: a single bolt makes every edge matter.","theme":"aurora","chapter":"Aurora Post"},
+  {"name":"Ice shelf lock","rows":["AAAAA#","BBBBBB","CCCCC#","DDDDDD"],"turns":[1,3,0,2],"description":"Two frozen anchors divide the shelf into four precise lanes.","theme":"aurora","chapter":"Aurora Post"},
+  {"name":"Northern window","rows":["AAAA#BB","CCC#BBB","CCDDDDD","EEEEEED"],"turns":[0,2,1,3,1],"description":"Place the corners around two anchors before the long middle parcel closes in.","theme":"aurora","chapter":"Aurora Post"},
+  {"name":"Aurora ladder","rows":["AAAAA","#BBBB","CCCCC","#DDDD","EEEEE"],"turns":[3,1,2,0,3],"description":"Two offset anchors turn a simple ladder into a careful climb.","theme":"aurora","chapter":"Aurora Post"},
+  {"name":"Starfall junction","rows":["AAAA#B","CCBBBB","CC#DDD","EEEEDD","#FFFFF"],"turns":[1,0,3,2,1,3],"description":"Three frozen pins make a junction where every parcel has only a few good turns.","theme":"aurora","chapter":"Aurora Post"},
+  {"name":"Blue hour bridge","rows":["AAAAA#B","CCCBBBB","CCDDDDD","EEEEEED"],"turns":[2,3,1,0,2],"description":"Keep the bridge clear between the anchor and the far wall.","theme":"aurora","chapter":"Aurora Post"},
+  {"name":"Ice crystal pocket","rows":["AAA#B","#BBBB","CCCCC","EDDDD","EEEEE"],"turns":[0,1,3,2,1],"description":"A pair of anchors leaves a small crystal pocket for the final parcel.","theme":"aurora","chapter":"Aurora Post"},
+  {"name":"Last-mile lanes","rows":["AAAAA#","BBBBBB","CCCCCC","DDDDDD"],"turns":[3,2,1,0],"description":"Four straight lanes look friendly, but rotation decides the cleanest finish.","theme":"aurora","chapter":"Aurora Post"},
+  {"name":"The northern seal","rows":["AAAB#CC","DABBBCC","DDDEECC","DDEEEFF"],"turns":[1,2,3,0,2,1],"description":"Seal the final northern bay by fitting around one offset bolt.","theme":"aurora","chapter":"Aurora Post"},
 ];
 
 // Published levels keep their save indexes. This list is their play order.
@@ -313,4 +328,6 @@ export const difficultyOrder = [
   21, 47, 10, 17, 48, 18, 55, 56, 27, 24,
   9, 11, 57, 14, 19, 58, 13, 28, 29, 59,
   60, 61, 62, 63, 64, 65, 66, 67, 68, 69,
+  70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
+  80, 81, 82, 83, 84,
 ] as const;

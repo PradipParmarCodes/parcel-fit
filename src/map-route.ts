@@ -1,5 +1,5 @@
 export const mapWidth = 620;
-export const mapHeight = 5200;
+export const mapHeight = 6200;
 
 const regionBoundaries = [0, 412, 835, 1248, 1648, 2078, 2485, 2893, 3318, 3725, 4550, mapHeight];
 const towns = [
@@ -36,7 +36,9 @@ const waypoints = [
   [242, 3993], [365, 4067], [438, 4134],
   [389, 4218], [286, 4304], [224, 4390], [279, 4478], [402, 4567],
   [478, 4655], [416, 4745], [302, 4836], [205, 4925], [246, 5016],
-  [365, 5105], [449, 5188],
+  [365, 5105], [449, 5188], [381, 5280], [290, 5375], [230, 5470],
+  [278, 5565], [390, 5660], [470, 5755], [420, 5850], [320, 5945],
+  [250, 6040], [300, 6130], [365, 6188],
 ] as const;
 
 function slopeAt(index: number): number {
@@ -109,7 +111,7 @@ export function mapDistanceAtY(y: number): number {
 
 const stopOffsets = [67, 128, 191, 252, 315, 377];
 const beaconBayOffsets = [...stopOffsets, 450, 530, 610, 690];
-const auroraReachOffsets = [...stopOffsets.slice(0, 5), 627];
+const auroraReachOffsets = [...stopOffsets, 438, 508, 578, 648, 718, 788, 858, 928, 998, 1068, 1138, 1208, 1278, 1348, 1600];
 export const mapStops = mapRegions.flatMap(({ y: north }, regionIndex) => {
  const offsets = regionIndex===9?beaconBayOffsets:regionIndex===10?auroraReachOffsets:stopOffsets;
  return offsets.map(offset => {

@@ -52,11 +52,11 @@ assert.deepEqual(mapRoadPose(-1),mapStart);
 assert.deepEqual(mapRoadPose(NaN),mapStart);
 assert.deepEqual(mapRoadPose(Infinity),mapEnd);
 assert.equal(mapRoad.match(/M/g)?.length,1,'The visible road must be one continuous path');
-assert.equal(mapStops.length,70);
+assert.equal(mapStops.length,85);
 assert.equal(new Set(mapRegions.map(region=>region.name)).size,11);
 assert.equal(mapRegions[0].y,0);
 let previousStopY=0,previousStopDistance=0;
-const regionStopCounts=[6,6,6,6,6,6,6,6,6,10,6];
+const regionStopCounts=[6,6,6,6,6,6,6,6,6,10,21];
 let stopCursor=0;
 for (const [regionIndex, region] of mapRegions.entries()) {
   const nextBoundary=mapRegions[regionIndex+1]?.y??mapHeight;
@@ -87,4 +87,4 @@ for (let distance=1;distance<=mapRoadLength;distance++) {
   lastPose=pose;
 }
 assert(minAngle<45&&maxAngle>135,'The road must wind in both directions');
-console.log('PASS world road: 70 ordered stops across 11 contiguous villages, smooth truck motion, and clamped endpoints');
+console.log('PASS world road: 85 ordered stops across 11 contiguous villages, smooth truck motion, and clamped endpoints');

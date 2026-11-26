@@ -16,8 +16,25 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    def releaseKeystore = file('ParcelFitKeystore.jks')
+    def releaseStorePassword = project.findProperty('PARCEL_FIT_STORE_PASSWORD') ?: System.getenv('PARCEL_FIT_STORE_PASSWORD')
+    def releaseKeyPassword = project.findProperty('PARCEL_FIT_KEY_PASSWORD') ?: System.getenv('PARCEL_FIT_KEY_PASSWORD')
+    def releaseKeyAlias = project.findProperty('PARCEL_FIT_KEY_ALIAS') ?: System.getenv('PARCEL_FIT_KEY_ALIAS') ?: 'key0'
+
+    signingConfigs {
+        release {
+            storeFile releaseKeystore
+            storePassword releaseStorePassword
+            keyAlias releaseKeyAlias
+            keyPassword releaseKeyPassword
+        }
+    }
+
     buildTypes {
         release {
+            if (releaseKeystore.exists() && releaseStorePassword && releaseKeyPassword) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
