@@ -35,6 +35,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, canvas:focus-visibl
   height: min(100%, 760px);
   margin: auto;
   overflow: auto;
+  padding-bottom: var(--native-banner-space, 0px);
   border: 1px solid #a9bc9c;
   border-radius: 26px;
   background: linear-gradient(180deg, #ccdfcb, #f5efd1 57%, #dce6b6);

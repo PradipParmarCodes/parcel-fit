@@ -4,4 +4,5 @@
     <string name="title_activity_main">ParcelBox</string>
     <string name="package_name">com.parcelbox.game</string>
     <string name="custom_url_scheme">com.parcelbox.game</string>
+    <string name="admob_app_id">ca-app-pub-7294582143083989~7498701001</string>
 </resources>

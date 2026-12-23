@@ -57,8 +57,8 @@ export class GameAds {
   return this.mode==='test'||this.mode==='google'||this.lateGoogleHost();
  }
 
- shouldShowNext(context:NextAdContext): boolean {
-  if(this.mode==='off'||!context.firstClear||context.allComplete)return false;
+ shouldShowNext(context:NextAdContext,available=this.mode!=='off'): boolean {
+  if(!available||!context.firstClear||context.allComplete)return false;
   if(context.force)return true;
   if(this.mode==='test')return true;
   const completedCount=context.completedCount??0;

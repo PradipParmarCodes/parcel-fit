@@ -14,6 +14,7 @@ import {Game,levels,rotate,valid,solve,help,type Cell,type Placement} from './en
 import {actionCount,emptyAttempt,starText,starsFor,type AttemptStats,type StarRating} from './stars';
 import {freeHintsFor,shouldOfferRewardedHint} from './hints';
 import {createAds,type AdHost} from './ads';
+import {NativeAds} from './native-ads';
 import {fetchUpdateManifest,requiresUpdate,type UpdateManifest} from './update';
 
 const game=new Game();
@@ -68,6 +69,17 @@ const ads=createAds({
  location:typeof window==='undefined'?undefined:window.location,
  onPause:()=>{adOpen=true;},
  onResume:()=>{adOpen=false;requestGameFrame();},
+});
+const nativeAds=nativeApp?new NativeAds({
+ home:homeElement,
+ enabled:!window.location.search.includes('ads=off'),
+ testing:window.location.search.includes('ads=test'),
+ onPause:()=>{adOpen=true;},
+ onResume:()=>{adOpen=false;requestGameFrame();},
+}):null;
+if(nativeAds)void nativeAds.initialize().then(ready=>{
+ if(ready&&!homeElement.hidden)void nativeAds.setHomeVisible(true);
+ update();
 });
 const homeAdSlot=document.querySelector<HTMLElement>('.home-ad-slot');
 const homeAdContainer=$('container-9dedbeb1a7039a5b63a52d317c3a8904');
@@ -847,6 +859,7 @@ function showHome(){
  closeDialog('finish');
  gameElement.hidden=true;
  homeElement.hidden=false;
+ void nativeAds?.setHomeVisible(true);
  updateHome();
  $('home-play').focus({preventScroll:true});
 }
@@ -856,6 +869,7 @@ function beginGame(index:number,replay=false){
  playing=true;adOpen=false;
  gameElement.hidden=false;
  homeElement.hidden=true;
+ void nativeAds?.setHomeVisible(false);
  if(index!==game.index||replay&&game.complete)switchLevel(index,replay);
  else{update();entrance();}
  if(!game.complete)canvas.focus({preventScroll:true});
@@ -959,7 +973,7 @@ function update(){
  const rewardUsed=rewardedHintUsed||activeAttempt.hints>freeHints;
  const availableBonus=rewardUsed?1:bonusHints;
  const hintsLeft=Math.max(0,freeHints+availableBonus-activeAttempt.hints);
- const canWatchReward=ads.canReward&&!rewardUsed&&shouldOfferRewardedHint(game.level,activeAttempt);
+ const canWatchReward=(ads.canReward||nativeAds?.canRequestAds===true)&&!rewardUsed&&shouldOfferRewardedHint(game.level,activeAttempt);
  $('hint-label').textContent=hintsLeft?`Hint ${hintsLeft}`:canWatchReward?'Watch ad · +1':'No hints';
  const hintButton=$('hint-button') as HTMLButtonElement;
  hintButton.title=hintsLeft?`${hintsLeft} hint${hintsLeft===1?'':'s'} left for this delivery`:canWatchReward?'Watch a short ad for one bonus hint':'No hints left for this delivery';
@@ -1064,11 +1078,18 @@ $('hint-button').onclick=()=>{
  const freeLimit=freeHintsFor(game.level),rewardUsed=rewardedHintUsed||activeAttempt.hints>freeLimit;
  const hintLimit=freeLimit+(rewardUsed?1:bonusHints);
  if(activeAttempt.hints<hintLimit){useHint();return;}
- if(rewardUsed||!ads.canReward){notify('No hints left for this delivery. Solve the remaining boxes yourself.','error');return;}
- ads.showRewarded(()=>{
+ if(rewardUsed||(!ads.canReward&&!nativeAds?.canRequestAds)){notify('No hints left for this delivery. Solve the remaining boxes yourself.','error');return;}
+ const grantBonusHint=()=>{
   rewardedHintUsed=true;bonusHints=1;
   useHint('Bonus hint');
- });
+ };
+ if(nativeAds){
+  void nativeAds.showRewarded().then(earned=>{
+   if(earned)grantBonusHint();
+   else notify('The ad did not finish, so no bonus hint was added.','error');
+   update();
+  });
+ }else ads.showRewarded(grantBonusHint);
 };
  $('return').onclick=()=>{if(selected>=0&&game.state[selected]){const from=target(selected);if(game.set(selected,null)){activeAttempt.returns++;animate(selected,from,'return');notify('Parcel returned to the tray.');}}drag=null;update();};
 $('undo').onclick=()=>{
@@ -1110,7 +1131,11 @@ function continueFromFinish(){
  if(adTransitioning||!deliveryDone)return;
  adTransitioning=true;($('continue') as HTMLButtonElement).disabled=true;
  const continueGame=()=>{adTransitioning=false;nextLevel();};
- ads.showNext(continueGame,{firstClear:unlockedLevel!==undefined,allComplete:completed.every(Boolean),completedCount:completed.filter(Boolean).length});
+ const context={firstClear:unlockedLevel!==undefined,allComplete:completed.every(Boolean),completedCount:completed.filter(Boolean).length};
+ if(nativeAds){
+  if(ads.shouldShowNext(context,nativeAds.canRequestAds))void nativeAds.showInterstitial().finally(continueGame);
+  else continueGame();
+ }else ads.showNext(continueGame,context);
 }
 $('continue').onclick=continueFromFinish;$('replay').onclick=()=>$('restart').click();
 $('game-home').onclick=showHome;$('finish-home').onclick=showHome;
