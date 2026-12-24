@@ -7,7 +7,7 @@ import {dayNumber,recordDaily,driver,streak,specialIndex,modes} from '../src/dri
 import {standings,recordDelivery} from '../src/rivals';
 import {starsFor,emptyAttempt} from '../src/stars';
 const run=(level:number)=>({level,moves:levels[level].solution.map((p,id)=>[id,p] as [number,typeof p])});
-assert.equal(levels.length,500);
+assert.equal(levels.length,1000);
 const g=new Game();
 for(const [i,l] of levels.entries()){
  assert.equal(verify(run(i))?.stars,3);
@@ -30,13 +30,13 @@ for(const [i,l] of levels.entries()){
 assert.equal(starsFor(levels[0],{...emptyAttempt(),hints:4,placements:4}),1);
 assert.equal(fleet[automaticTruck(100)].name,'Fire Truck');
 assert.equal(automaticTruck(500),14);
-for(const m of modes)assert(specialIndex(m,dayNumber(),0,500)<500);
+for(const m of modes)assert(specialIndex(m,dayNumber(),0,levels.length)<levels.length);
 for(let i=0;i<5;i++)assert.equal(recordDaily(20003+i),i===4?25:5);
 assert.equal(streak(20007),5);assert.equal(recordDaily(20007),0);assert.equal(driver.coins,45);
 recordDelivery(1,3);recordDelivery(1,1);
-const standingsNow=standings(500);
+const standingsNow=standings(levels.length);
 assert.equal(standingsNow.length,21);assert.equal(standingsNow.find(r=>r.player)?.stars,3);
-console.log('PASS 500 placement masks, scoring, fleet, daily rewards, weekly rivals');
+console.log('PASS 1000 placement masks, scoring, fleet, daily rewards, weekly rivals');
 const server=league(':memory:');
 await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
 try{

@@ -48,7 +48,7 @@ export function readProgress():Progress|null{
   const raw=localStorage.getItem(saveKey);
   const result=decodeProgress(raw);
   if(result&&raw&&JSON.parse(raw).completed?.length<levels.length){
-   try{localStorage.setItem(saveKey+'-pre500',raw);}catch{/* Existing progress still loads. */}
+   try{localStorage.setItem(saveKey+'-pre'+levels.length,raw);}catch{/* Existing progress still loads. */}
   }
   return result;
  }catch{return null;}

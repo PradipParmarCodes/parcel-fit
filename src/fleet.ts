@@ -7,19 +7,19 @@ const truck=(at:number,name:string,color:string,trim:string,symbol:string,cargo:
 
 export const fleet=[
  truck(0,'Classic Truck','#388369','#91caa1','📦','Taped cartons and mail','#eee1c3'),
- truck(10,'Mini Van','#4778ab','#bbdaf6','🛋️','Sectional sofas','#dae9f4'),
+ truck(10,'Mini Van','#4778ab','#bbdaf6','📦','Taped cardboard parcels','#dae9f4'),
  truck(25,'Heavy Truck','#bb671e','#ffca56','🚧','Steel beams and industrial ducts','#d1d5d7'),
  truck(50,'Ice Truck','#257f9d','#b3f6ff','❄️','Carved ice blocks','#d9f7ff'),
- truck(75,'Farm Truck','#658436','#b5d660','🌾','Hay bales, tomato vines and pumpkins','#ead3a3'),
- truck(100,'Fire Truck','#bb302b','#ff8460','🚒','Ladders, pipes and hose reels','#cdd8df'),
+ truck(75,'Farm Truck','#658436','#b5d660','🌾','Hay bales, tomato vines and produce crates','#ead3a3'),
+ truck(100,'Fire Truck','#bb302b','#ff8460','🚒','Ladders and linked fire pipes','#cdd8df'),
  truck(125,'Ambulance','#087d87','#fcfcf2','✚','Stretchers, splints and first aid kits','#ddf1f2'),
- truck(150,'Racing Truck','#b12b4d','#fb9687','🏁','Axles, suspension arms and wheels','#cfd4dd'),
+ truck(150,'Racing Truck','#b12b4d','#fb9687','🏁','Axles, suspension arms and racing toolboxes','#cfd4dd'),
  truck(200,'Food Truck','#bd5734','#ffc780','🍕','Bread and boxed pizzas','#ffe4b9'),
  truck(250,'Space Truck','#50459a','#9ba6ff','🚀','Solar panel arrays','#c8c9ec'),
  truck(300,'Pirate Truck','#73482d','#e4ad59','⚓','Anchor chains and treasure chests','#e7ceac'),
- truck(350,'Dino Truck','#43734b','#c3db6c','🦖','Fossils and dinosaur eggs','#dae3bb'),
- truck(400,'Robot Truck','#285886','#6fd9dc','🤖','Pistons, power cables and cooling fans','#cadde8'),
- truck(450,'Magic Truck','#804299','#e7acf8','🔮','Star wands and crystal balls','#ead7f5'),
+ truck(350,'Dino Truck','#43734b','#c3db6c','🦖','Bones and fossil tracks','#dae3bb'),
+ truck(400,'Robot Truck','#285886','#6fd9dc','🤖','Pistons, power cables and cooling vents','#cadde8'),
+ truck(450,'Magic Truck','#804299','#e7acf8','🔮','Star wands and enchanted tiles','#ead7f5'),
  truck(500,'Golden Truck','#a66a13','#ffe073','👑','Stamped gold bars and crowns','#ffe9b3')
 ];
 
@@ -27,9 +27,10 @@ export function automaticTruck(count:number){
  return fleet.reduce((best,t,i)=>count>=t.at?i:best,0);
 }
 
+export const usesCartons=(t:Truck)=>t.at===0||t.at===10;
 const previews=new Map<Truck,string>();
 export function cargoPreview(t:Truck){
- if(!t.at||typeof document.createElement!=='function')return '📦';
+ if(usesCartons(t)||typeof document.createElement!=='function')return '📦';
  const cached=previews.get(t);
  if(cached)return cached;
  const canvas=document.createElement('canvas');
@@ -72,8 +73,20 @@ function paint(ctx:CanvasRenderingContext2D,t:Truck,id:number,shape:Cell[]){
  const straight=shape.every(([a])=>a===shape[0][0])||shape.every(([,b])=>b===shape[0][1]);
  const fire=t.at===100,rail=straight&&fire;
  const pipe=fire||t.at===25&&!straight;
- const has=(a:number,b:number)=>shape.some(([u,v])=>a===u&&b===v);
- const ink=['#cb5438','#356984','#54724d','#866597','#97622f','#346f6b'][id%6];
+ // A single beveled silhouette follows the occupied cells, including inside corners.
+ const occupied=(x:number,y:number)=>shape.some(([a,b])=>a===x&&b===y);
+ const face=['#ffd292','#a2dce5','#badc93','#dcbcee','#ffac9e','#a2bcf3'][id%6];
+ for(const [pad,fill] of [[.035,'#382e29'],[.084,face],[.119,'#ffffff50']] as const){
+  const layer=new Path2D();
+  for(const [x,y] of shape){
+   layer.rect(x+pad,y+pad,1-pad*2,1-pad*2);
+   if(occupied(x+1,y))layer.rect(x+.5,y+pad,1,1-2*pad);
+   if(occupied(x,y+1))layer.rect(x+pad,y+.5,1-2*pad,1);
+   if(occupied(x+1,y)&&occupied(x,y+1)&&occupied(x+1,y+1))layer.rect(x+.5,y+.5,1,1);
+  }
+  ctx.fillStyle=fill;ctx.fill(layer);
+  if(pad===.119)ctx.clip(layer);
+ }
  ctx.lineCap='round';
  function stroke(a:number,b:number,c:number,d:number,width:number,color:string){
   ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,d);ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke();
@@ -85,59 +98,53 @@ function paint(ctx:CanvasRenderingContext2D,t:Truck,id:number,shape:Cell[]){
    stroke(.13,b,shape.length-.13,b,.15,'#423e35');
    stroke(.13,b,shape.length-.13,b,.093,fire?'#ffda76':'#dadcd9');
   }
- }else if(fire&&shape.length===4&&has(0,0)&&has(1,0)&&has(0,1)&&has(1,1)){
-  ctx.beginPath();ctx.arc(1,1,.94,0,Math.PI*2);ctx.fillStyle='#502826';ctx.fill();
-  for(let radius=.87;radius>.1;radius-=.16){
-   ctx.beginPath();ctx.arc(1,1,radius,0,Math.PI*2);ctx.lineWidth=.15;ctx.strokeStyle=radius>.8?'#ad3426':radius<.2?'#536678':'#efab32';ctx.stroke();
-   ctx.lineWidth=.035;ctx.strokeStyle='#ffdf94';ctx.beginPath();ctx.arc(1,1,radius-.04,Math.PI,Math.PI*1.7);ctx.stroke();
-  }
-  stroke(.33,1.68,1.67,1.68,.17,'#ba3c23');
-  stroke(1.39,1.68,1.65,1.68,.23,'#55697a');
-  stroke(1.46,1.68,1.6,1.68,.24,'#c4d6dd');
-  ctx.beginPath();ctx.arc(1,1,.15,0,Math.PI*2);ctx.fillStyle='#e1e7df';ctx.fill();
  }else if(pipe){
-  drawPipe(ctx,shape,fire,ink);
+  drawPipe(ctx,shape,fire);
  }else{
-  cargo(ctx,t.at,id,shape);
+  cargo(ctx,t.at,shape);
  }
  ctx.restore();
 }
 
-// One path through each elbow. Paint all cells together per pass so tees have no internal seams.
-function drawPipe(c:CanvasRenderingContext2D,shape:Cell[],fire:boolean,ink:string){
+// A link exists only along an occupied edge of this parcel. Every link
+// gets one sleeve, and each free end gets a flat cap inside its own cell.
+function drawPipe(c:CanvasRenderingContext2D,shape:Cell[],fire:boolean){
  const dirs:Cell[]=[[1,0],[0,1],[-1,0],[0,-1]];
- const nodes=shape.map(([x,y])=>({x:x+.5,y:y+.5,edges:dirs.filter(([dx,dy])=>shape.some(([a,b])=>a===x+dx&&b===y+dy))}));
- c.lineCap='round';c.lineJoin='round';
- const layers:[number,string,number][]=[
-  [.78,'#31251f42',.065],[.74,'#39252a',0],[.66,fire?'#821b1c':'#243948',0],
-  [.55,fire?'#bc2825':ink,-.025],[.39,fire?'#ef4333':'#7897ab',-.08],
-  [.19,fire?'#ff7954':'#aeccdc',-.15],[.052,'#fff4cabd',-.19]
- ];
- // Offset the narrow highlights towards the upper left.
- const path=new Path2D();
- for(const {x,y,edges} of nodes){
-  const [[a,b],[u,v]=[0,0]]=edges;
-  if(edges.length===2&&a*u+b*v===0){
-   path.moveTo(x+a*.52,y+b*.52);path.bezierCurveTo(x+a*.23,y+b*.23,x+u*.23,y+v*.23,x+u*.52,y+v*.52);
-  }else for(const [dx,dy] of edges){path.moveTo(x,y);path.lineTo(x+dx*.52,y+dy*.52);}
+ const nodes=shape.map(([a,b])=>({x:a+.5,y:b+.5,edges:dirs.filter(([u,v])=>shape.some(([i,j])=>i===a+u&&j===b+v))}));
+ const outline=fire?'#561e1b':'#172e44';
+ const barrel=fire?'#dc3928':'#42749a';
+ const shine=fire?'#ff9662':'#b9edff';
+ function rect(x:number,y:number,w:number,h:number,color:string){
+  c.fillStyle=color;c.fillRect(x,y,w,h);
  }
- for(const [width,color,offset] of layers){
-  c.save();c.translate(offset*.75,offset);c.strokeStyle=color;c.lineWidth=width;c.stroke(path);c.restore();
+ function facing(x:number,y:number,u:number,v:number,draw:()=>void){
+  c.save();c.translate(x,y);c.rotate(Math.atan2(v,u));draw();c.restore();
+ }
+ // Layer the whole network at once so elbows and forks have no dividing lines.
+ for(const [r,color,offset] of [[.29,outline,0],[.235,barrel,0],[.105,shine,-.074]] as const){
+  c.lineCap='square';c.strokeStyle=color;c.lineWidth=2*r;
+  c.beginPath();
+  for(const {x,y,edges} of nodes)for(const [u,v] of edges)if(u>0||v>0){
+   c.moveTo(x+offset,y+offset);c.lineTo(x+u+offset,y+v+offset);
+  }
+  c.stroke();
  }
  for(const {x,y,edges} of nodes){
-  if(edges.length!==1)continue;
-  const [[a,b]]=edges;
-  c.save();c.translate(x,y);c.rotate(Math.atan2(-b,-a));
-  const metal=c.createLinearGradient(0,-.43,0,.43);
-  for(const [stop,color] of [[0,'#52636a'],[.16,'#ffffff'],[.38,'#bccdd0'],[.58,'#81969d'],[.84,'#43515e'],[1,'#bacbd0']] as const)metal.addColorStop(stop,color);
-  c.strokeStyle='#28363c';c.lineWidth=.045;
-  for(const [start,width,r] of [[-.31,.12,.37],[-.15,.37,.41],[.11,.16,.44]]){
-   c.fillStyle=metal;c.beginPath();c.roundRect(start,-r,width,r*2,.04);c.fill();c.stroke();
+  for(const [u,v] of edges)if(u>0||v>0)facing(x,y,u,v,()=>{
+   rect(.37,-.335,.26,.67,outline);
+   rect(.411,-.29,.178,.58,fire?'#ffd152':'#b6c6ce');
+   rect(.412,-.23,.176,.112,'#fff8d8');
+   rect(.412,.135,.176,.135,fire?'#b37321':'#6a8594');
+  });
+  if(edges.length===1){
+   const [[u,v]]=edges;
+   facing(x,y,-u,-v,()=>{
+    rect(.11,-.355,.25,.71,outline);rect(.16,-.307,.15,.614,fire?'#ffbc27':'#e4edf1');
+    rect(.16,-.14,.15,.28,outline);
+   });
+  }else if(edges.length>2){
+   rect(x-.16,y-.16,.32,.32,outline);rect(x-.105,y-.105,.21,.21,fire?'#ffe173':'#d1efff');
   }
-  for(const [rx,ry,fill] of [[.156,.441,'#d6dfd9'],[.115,.333,'#16252c'],[.074,.246,'#080f16']] as const){
-   c.fillStyle=fill;c.beginPath();c.ellipse(.27,0,rx,ry,0,0,Math.PI*2);c.fill();c.stroke();
-  }
-  c.restore();
  }
 }
 

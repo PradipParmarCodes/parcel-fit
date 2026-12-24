@@ -39,9 +39,10 @@ def make(w,h,n,k):
   for x,y in p:grid[y][x]=chr(65+i)
  return [''.join(row) for row in grid]
 places=['Station','Willow','Forest','Glacier','Orchard','Valley','Harbor','Canyon','Comet','Rocket','Lunar','Coral','Skull','Fossil','Jurassic','Circuit','Copper','Crystal','Wizard','Royal','Crown']
+places += 'Birch Meadow Cascade Quartz Summit Delta Beacon Bayou Timber Sequoia Seaside Palm Redwood Misty Aspen Juniper Sunrise Dune Glacierfall Prairie Redwoodcrest Thunder Falcon Eagle Starlight'.split()
 stops=['Square','Bend','Heights','Point','Junction','Pier','Bridge','Tunnel','Market','Park','Circle','Gate','Grove','Ridge','Vista','Avenue','Hill','Alley','Loop','Landing']
 out=[]
-for i in range(415):
+for i in range(915):
  level=i+86
  stage=min(4,(level-86)//85)
  difficulty=min(4,(i%20)//5+(stage+1)//2)

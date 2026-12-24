@@ -4,6 +4,14 @@ import {decodeProgress,readProgress,saveVersion,writeProgress,type Progress} fro
 import {Game,levels} from '../src/engine';
 import {difficultyOrder,firstUnsolved} from '../src/difficulty';
 import {achievementProgress} from '../src/achievements';
+const previousCampaign=decodeProgress(JSON.stringify({
+ version:saveVersion,index:499,state:levels[499].solution,
+ completed:Array(500).fill(true),bestStars:Array(500).fill(3)
+}));
+assert(previousCampaign);
+assert.equal(firstUnsolved(previousCampaign.completed),500);
+assert.deepEqual(previousCampaign.bestStars?.slice(499,502),[3,0,0]);
+assert.equal(previousCampaign.packings.length,levels.length);
 const sizes=[[300,180],[260,180],[300,220],[300,308],[370,520],[410,620],[824,220],[650,210],[1058,520],[748,700]];
 let checked=0;
 for(const [width,height]of sizes)for(const level of levels){
@@ -78,5 +86,5 @@ assert(achievementProgress(allCleared,allCleared).every(item=>item.earned));
 for(const raw of [null,'','null','[]','{bad','{}',JSON.stringify({...progress,index:levels.length}),JSON.stringify({...progress,state:[{x:-1,y:0,r:0},null,null,null]}),JSON.stringify({...progress,state:[{x:0,y:0,r:8},null,null,null]}),JSON.stringify({...progress,state:[g.state[0],g.state[0],null,null]})])assert.equal(decodeProgress(raw),null);
 const store=new Map<string,string>();Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:(k:string)=>store.get(k)??null,setItem:(k:string,v:string)=>store.set(k,v)}});writeProgress(progress);assert.deepEqual(readProgress()?.state,g.state);
 Object.defineProperty(globalThis,'localStorage',{configurable:true,get(){throw new Error('Storage denied');}});assert.equal(readProgress(),null);assert.doesNotThrow(()=>writeProgress(progress));
-console.log(`PASS ${checked} fitted layouts: portrait, short phones, landscape, tablets, all 500 levels, visible nonoverlapping 44px tray targets`);
+console.log(`PASS ${checked} fitted layouts: portrait, short phones, landscape, tablets, all 1000 levels, visible nonoverlapping 44px tray targets`);
 console.log('PASS progress: legacy and revised-puzzle migration, completion and postcards preserved, round trip, invalid saves rejected, storage-disabled fallback');

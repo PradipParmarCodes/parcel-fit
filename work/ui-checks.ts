@@ -136,9 +136,9 @@ async function run(width:number,touch=false,reduced=false,height=width<761?780:8
  const totalLevels=read('levels.length');
  for(let level=0;level<totalLevels;level++){
  if(level===totalLevels-1){
-  element('game-home').click();assert.equal(element('home-level-label').textContent,'Level 500');
+  element('game-home').click();assert.equal(element('home-level-label').textContent,'Level 1000');
   element('home-map').click();assertMapFocus(level);
-  assert(mapPadding('top')>0,'Level 500 needs map above the route to center the truck');
+  assert(mapPadding('top')>0,'Level 1000 needs map above the route to center the truck');
   mapSheet.scrollTop=mapSheet.scrollHeight;
   element('map-recenter').click();assertTruckCentered();
   element('map-close').click();element('home-play').click();
@@ -207,18 +207,28 @@ async function run(width:number,touch=false,reduced=false,height=width<761?780:8
  key('2');key('ArrowRight');key('Enter');
  assert.deepEqual(JSON.parse(read('JSON.stringify(game.state[1])')),{x:1,y:0,r:0});
 
- // Home has one continuous map of all stops and a separate filterable level list.
+ // Home has a paged map of all stops and a separate filterable level list.
  element('game-home').click();element('home-map').click();
  assert(element('world-map-dialog').open);
  assert.equal((mapSheet.innerHTML.match(/data-world-stop=/g)||[]).length,85);
  assert.match(mapSheet.innerHTML,/Maple Depot/);
  assert.match(mapSheet.innerHTML,/Beacon Bay/);
  assert.match(mapSheet.innerHTML,/data-world-stop="0"[^>]*aria-current="step"/);
+ const mapLevels:number[]=[];
+ for(let page=0;page<Math.ceil(totalLevels/85);page++){
+  if(page)element('map-next').click();
+  assert.equal(element('map-section').value,String(page));
+  mapLevels.push(...Array.from(String(mapSheet.innerHTML).matchAll(/data-world-stop="(\d+)"/g),m=>Number(m[1])));
+ }
+ assert.deepEqual(mapLevels,Array.from({length:totalLevels},(_,i)=>i));
+ assert(element('map-next').disabled);
+ element('map-prev').click();assert(!element('map-next').disabled);
+ element('map-recenter').click();assertMapFocus(0);
  element('map-close').click();
  element('home-levels').click();
  const pageContents=()=>{
   let cards=element('level-list').innerHTML;
-  for(let i=0;i<20&&!element('page-next').disabled;i++){element('page-next').click();cards+=element('level-list').innerHTML;}
+  for(let i=0;i<Math.ceil(totalLevels/30)&&!element('page-next').disabled;i++){element('page-next').click();cards+=element('level-list').innerHTML;}
   return cards;
  };
  assert.deepEqual([...pageContents().matchAll(/data-level="(\d+)"/g)].map(match=>Number(match[1])),Array.from(read('difficultyOrder')));
@@ -277,6 +287,6 @@ async function run(width:number,touch=false,reduced=false,height=width<761?780:8
  pointer('pointerdown',tb.x+(taught.p.x+lastCell[0]+.5)*tb.s,tb.y+(taught.p.y+lastCell[1]+.5)*tb.s);pointer('pointerup',tb.x+(taught.p.x+lastCell[0]+.5)*tb.s,tb.y+(taught.p.y+lastCell[1]+.5)*tb.s);assert(read(`game.state[${taught.id}]!==null`));assert.equal(read('game.state.filter(Boolean).length'),1);
  // A reload restores the final active level and its unfinished packing.
  const lastIndex=read('game.index'),lastState=read('JSON.stringify(game.state)');const reload=vm.createContext({...env});vm.runInContext(result.outputFiles[0].text,reload);assert.equal(vm.runInContext('game.index',reload),lastIndex);assert.equal(vm.runInContext('JSON.stringify(game.state)',reload),lastState);
- console.log(`PASS ${touch?'touch':'mouse'} UI (${width}×${height}${reduced?', reduced motion':''}): home, settings, centered bottom-to-top map travel, resume and recenter, selection, rotation, drag, overlap rejection, tray return, undo, restart, tap-to-place, all 500 completions, rightward drive-off, next delivery, blocked-layout hint and undo, guide, help, postcard milestones, replay without lost stamps, autosave, reload and resize`);
+ console.log(`PASS ${touch?'touch':'mouse'} UI (${width}×${height}${reduced?', reduced motion':''}): home, settings, centered bottom-to-top map travel, resume and recenter, selection, rotation, drag, overlap rejection, tray return, undo, restart, tap-to-place, all ${totalLevels} completions, rightward drive-off, next delivery, blocked-layout hint and undo, guide, help, postcard milestones, replay without lost stamps, autosave, reload and resize`);
 }
 await run(1200);await run(390,true);await run(320,true,false,568);await run(320,true,false,420);await run(844,true,false,390);await run(390,true,true);

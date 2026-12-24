@@ -1189,7 +1189,10 @@ canvas:active { cursor: grabbing; }
 .pager button:disabled { opacity:.4; }
 .replay-board { display:grid;gap:3px;background:#365a4e;padding:7px;border-radius:12px; }
 .replay-board span { display:grid;place-items:center;aspect-ratio:1;color:#263d31;font-weight:800;border-radius:5px; }
-#map-section { position:absolute; z-index:4; bottom:14px; left:14px; padding:10px; border:1px solid #517b58; border-radius:14px; font-weight:700; color:#214937; background:#fff8df; }
+#map-pages { display:flex;justify-content:center;gap:8px;padding:5px;background:#f5eccf;border-bottom:2px solid #718b5d }
+#map-pages button,#map-section {height:44px;border:2px solid #517b58;border-radius:12px;color:#214937;background:#fff8df;font-weight:800}
+#map-section {padding:0 7px;font-size:14px;min-width:0}
+#map-pages button {width:44px;font-size:26px;line-height:1;background:#ffdf95}
 
 /* Parcel Fit's home buttons and delivery depot */
 .depot-actions,.home-menu {width:min(100%,365px);display:grid;gap:7px}

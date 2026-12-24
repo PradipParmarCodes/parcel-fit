@@ -2,7 +2,7 @@ import {animalHead,fur,homeCourier} from './courier';
 import {rememberReplay,lastReplay,renderReplay} from './replay';
 import {configured,joined,queue,comparison,installOnline,flush} from './online';
 import type {Move} from './competition';
-import {fleet,equipment,previewTruck} from './fleet';
+import {fleet,equipment,previewTruck,usesCartons} from './fleet';
 import {driver,equipped,recordDaily,recordBest,saveDriver,streak,dayNumber,weekNumber,weekend,modes,specialIndex,type Mode,avatars,names,badges,paints} from './driver';
 import {NativeBuild} from './native-build';
 import './style.css';
@@ -12,7 +12,7 @@ import {achievementProgress,type AchievementStatus} from './achievements';
 import {GameSound} from './sound';
 import {installSettings} from './settings';
 import {routes} from './routes';
-import {WorldMap} from './world-map';
+import {WorldMap,mapPageSize} from './world-map';
 import {difficultyOrder,difficultyBands,difficultyOf,deliveryNumber,nextDelivery,firstUnsolved,canPlayLevel} from './difficulty';
 import {landingPose,landingImpactMs,landingDurationMs,sparkleAlpha,truckArrivalMs,truckDepartureDelayMs,truckDepartureMs,truckTravelOffset,suspensionBounce,waveLift} from './juice';
 import {fitStage} from './layout';
@@ -297,7 +297,8 @@ function parcel(id:number,shape:Cell[],rect:Rect,options:{blocked?:boolean;ghost
  // One continuous silhouette per parcel; shared edges remain joined.
  const path=new Path2D();for(const [px,py]of shape)path.rect(x+px*s+1,y+py*s+1,s-2,s-2);
  for(const [px,py]of shape){if(solid.has(`${px+1},${py}`))path.rect(x+(px+1)*s-2,y+py*s+1,4,s-2);if(solid.has(`${px},${py+1}`))path.rect(x+px*s+1,y+(py+1)*s-2,s-2,4);}
- const standalone=!driver.contrast&&!options.ghost&&activeTruck.at!==0;
+ const cartons=usesCartons(activeTruck);
+ const standalone=!driver.contrast&&!options.ghost&&!cartons;
  if(standalone){
   if(options.lifted){ctx.fillStyle='#fff7cf38';ctx.fill(path);}
   equipment(ctx,activeTruck,id,game.level.parcels[id].cells,shape,x,y,s);
@@ -318,7 +319,7 @@ function parcel(id:number,shape:Cell[],rect:Rect,options:{blocked?:boolean;ghost
  ctx.fillStyle=paper;ctx.fill(path);
  ctx.save();ctx.clip(path);
  // Fibers are decorative but expensive on a low-end canvas.
- if(!activeTruck.at&&!driver.contrast&&!lowEndDevice&&!options.lifted)for(const [px,py] of shape){
+ if(cartons&&!driver.contrast&&!lowEndDevice&&!options.lifted)for(const [px,py] of shape){
   const cellX=x+px*s,cellY=y+py*s;
   for(let i=0;i<12;i++){
    const fiberX=cellX+s*(.06+(i*37%89)/100);
@@ -353,7 +354,7 @@ function parcel(id:number,shape:Cell[],rect:Rect,options:{blocked?:boolean;ghost
  }
  ctx.setLineDash([]);
  const [lx,ly]=shape[0],labelX=x+lx*s+s*.09,labelY=y+ly*s+s*.17;
- if(!options.ghost&&!activeTruck.at&&!driver.contrast){
+ if(!options.ghost&&cartons&&!driver.contrast){
  rounded(labelX+1,labelY+2,s*.79,s*.58,3,'#76502e3b');
   rounded(labelX,labelY,s*.79,s*.58,3,'#fffaf0','#9d794d');
   if(s>=14){
@@ -1070,9 +1071,11 @@ function showWorldMap(opener:HTMLElement,destination:number,driving=false,browse
  $('world-map-progress-fill').style.width=`${completedCount/levels.length*100}%`;
  $('map-skip').hidden=!driving;
  $('map-recenter').hidden=driving;
- const section=$('map-section') as HTMLSelectElement;
- section.hidden=driving;
- section.value=String(Math.floor((number-1)/25));
+ const page=Math.floor((number-1)/mapPageSize);
+ $('map-pages').hidden=driving;
+ section.value=String(page);
+ ($('map-prev') as HTMLButtonElement).disabled=page===0;
+ ($('map-next') as HTMLButtonElement).disabled=page===mapPages-1;
  if(browse)$('world-map-status').textContent='Preview · level '+number;
  openDialog('world-map-dialog');
  worldMap.show({
@@ -1627,8 +1630,14 @@ $('home-map').onclick=()=>showWorldMap($('home-map'),homeDestination());
 $('map-close').onclick=()=>closeDialog('world-map-dialog');
 $('map-skip').onclick=()=>worldMap.skipTrip();
 const section=$('map-section') as HTMLSelectElement;
-section.innerHTML=Array.from({length:Math.ceil(levels.length/25)},(_,i)=>`<option value="${i}">${i*25+1}–${Math.min(levels.length,(i+1)*25)}</option>`).join('');
-section.onchange=()=>showWorldMap($('home-map'),difficultyOrder[Number(section.value)*25],false,true);
+const mapPages=Math.ceil(levels.length/mapPageSize);
+section.innerHTML=Array.from({length:mapPages},(_,i)=>`<option value="${i}">Levels ${i*mapPageSize+1}–${Math.min(levels.length,(i+1)*mapPageSize)}</option>`).join('');
+function browseMap(page:number){
+ if(page>=0&&page<mapPages)showWorldMap($('home-map'),difficultyOrder[page*mapPageSize],false,true);
+}
+section.onchange=()=>browseMap(Number(section.value));
+$('map-prev').onclick=()=>browseMap(Number(section.value)-1);
+$('map-next').onclick=()=>browseMap(Number(section.value)+1);
 $('map-recenter').onclick=()=>showWorldMap($('home-map'),homeDestination());
 worldMapDialog.addEventListener('click',e=>{if(e.target===worldMapDialog)worldMapDialog.close();});
 worldMapDialog.addEventListener('close',()=>{

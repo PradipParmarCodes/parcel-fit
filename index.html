@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#fbf5e6"><meta name="description" content="Pick a parcel, fit it in the truck, and watch your delivery roll! Eighty-five free parcel packing puzzles, from warm-up deliveries to expert routes."><meta name="google-adsense-account" content="ca-pub-9763002183080872"><title>Parcel Fit — Pack it. Send it!</title></head><body>
+<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#fbf5e6"><meta name="description" content="Pick a parcel, fit it in the truck, and watch your delivery roll! 1,000 free parcel packing puzzles, from warm-up deliveries to expert routes."><meta name="google-adsense-account" content="ca-pub-9763002183080872"><title>Parcel Fit — Pack it. Send it!</title></head><body>
 <main class="arcade">
 <section id="home-screen" class="home-screen" aria-labelledby="home-title">
   <div class="title-landscape" aria-hidden="true"></div>
@@ -107,7 +107,11 @@
     <button id="map-skip" class="map-skip" type="button" hidden>Skip drive →</button>
     <button id="map-close" class="dialog-close" type="button" aria-label="Close delivery map">×</button>
   </header>
-  <select id="map-section" aria-label="Jump to level range"></select>
+  <nav id="map-pages" aria-label="Map sections">
+    <button id="map-prev" aria-label="Previous map section">‹</button>
+    <select id="map-section" aria-label="Jump to level range"></select>
+    <button id="map-next" aria-label="Next map section">›</button>
+  </nav>
   <div id="world-map-sheet" class="world-map-sheet"></div>
 </dialog>
 <dialog id="album-dialog" class="game-dialog album-dialog" aria-labelledby="album-title"><button id="album-close" class="dialog-close" aria-label="Close postcards">×</button><h2 id="album-title">Postcards</h2><p class="help-note">Earn a postcard for each route milestone.</p><div id="next-postcard" class="next-postcard" hidden></div><div id="postcards" class="postcard-grid"></div></dialog>
