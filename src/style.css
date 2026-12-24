@@ -1269,3 +1269,5 @@ canvas:active { cursor: grabbing; }
 .truck-grid small{display:block;margin:4px 0}
 #depot-body .truck-grid button:has(small){background:linear-gradient(#c1e7e6,#fff2c4 72%)}
 #depot-body .truck-grid button:hover{background:#ffdf77}
+.title-artwork {position:relative}
+#home-courier {position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;z-index:1}

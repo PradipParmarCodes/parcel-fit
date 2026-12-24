@@ -1,3 +1,4 @@
+import {avatars,driver} from './driver';
 // Offline practice only. No network, analytics, or ad activity.
 const drivers: readonly [string,string,string][] = [
  ['🐢','Slow Sammy','Classic Truck'],['🐌','Scout','Mini Van'],
@@ -63,7 +64,7 @@ export function standings(levelCount:number,date=new Date()){
   }
   return {avatar,name,detail:tiers[tier]+' · '+truck,levels,stars,player:false};
  });
- rows.push({avatar:'🚚',name:'You',detail:'Personal bests',levels:earned.length,stars:score,player:true});
+ rows.push({avatar:avatars[driver.avatar],name:'You',detail:'Personal bests',levels:earned.length,stars:score,player:true});
  rows.sort((a,b)=>b.stars-a.stars||Number(b.player)-Number(a.player));
  let rank=1;
  return rows.map((row,i)=>{

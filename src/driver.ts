@@ -14,7 +14,7 @@ function readDriver():Driver{
  const defaults:Driver={equipped:-1,avatar:0,days:[],coins:0,paint:0,owned:[0],best:{},mastery:[],review:false,contrast:false,language:0};
  try{
   const v=JSON.parse(localStorage.getItem(key)??'null');
-  if(v&&Array.isArray(v.days)&&Array.isArray(v.owned)&&Array.isArray(v.mastery)&&v.best&&Number.isInteger(v.coins)&&v.coins>=0)return {...defaults,...v};
+  if(v&&Array.isArray(v.days)&&Array.isArray(v.owned)&&Array.isArray(v.mastery)&&v.best&&Number.isInteger(v.coins)&&v.coins>=0)return {...defaults,...v,avatar:Number.isInteger(v.avatar)&&avatars[v.avatar]?v.avatar:0};
  }catch{}
  return defaults;
 }

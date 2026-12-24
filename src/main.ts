@@ -1,3 +1,4 @@
+import {animalHead,fur,homeCourier} from './courier';
 import {rememberReplay,lastReplay,renderReplay} from './replay';
 import {configured,joined,queue,comparison,installOnline,flush} from './online';
 import type {Move} from './competition';
@@ -516,34 +517,38 @@ function drawDriver(x:number,y:number,scale:number,time:number){
  rounded(-18,12,35,26,10,activeTruck.color,'#254e48');
  rounded(-12,12,24,7,3,'#b4483c');
  polygon([[5,16],[14,18],[10,30],[4,24]],'#b4483c');
- polygon([[-19,-5],[-18,-25],[-5,-14],[9,-14],[19,-25],[20,-3]],'#ac542e');
- polygon([[-15,-9],[-15,-19],[-8,-12]],'#f3a173');
- polygon([[11,-12],[17,-19],[17,-8]],'#f3a173');
- ctx.beginPath();
- ctx.ellipse(0,0,21,17,0,0,Math.PI*2);
- ctx.fillStyle='#dc7842';ctx.fill();
- ctx.strokeStyle='#8e472c';ctx.lineWidth=1.4;ctx.stroke();
- polygon([[-19,3],[-10,4],[0,9],[8,5],[20,1],[17,10],[8,16],[-5,15],[-14,12]],'#ffebcc');
- rounded(-10,-21,22,9,4,activeTruck.color,'#203f38');
- rounded(-8,-14,29,4,2,activeTruck.at?activeTruck.trim:'#2a5047');
- if(activeTruck.at===100){rounded(-16,-23,34,11,5,'#cb392c','#882b22');rounded(-3,-24,8,10,2,'#ffdb63');}
  const wave=reducedMotion?0:game.complete?waveLift(time-completedAt-125,920):
   Math.max(waveLift(time-arrivedAt-truckArrivalMs+45,710),waveLift(time-honkedAt,660));
  const blinking=!reducedMotion&&(time+game.index*470)%4800>4670;
- if(blinking){line(-6,-6,-2,-6,'#352821',1.3);line(6,-5,10,-5,'#352821',1.3);}
- else{circle(-4,-6,1.7,'#352821');circle(8,-5,1.7,'#352821');}
- circle(14,5,2.8,'#4b3328');
- ctx.beginPath();ctx.moveTo(6,9);ctx.quadraticCurveTo(10,13+wave*2,15,9);
- ctx.strokeStyle='#643925';ctx.lineWidth=1.5;ctx.stroke();
+ const id=driver.avatar;
+ if(id)animalHead(ctx,id,blinking,activeTruck.color,activeTruck.trim,activeTruck.at===100);
+ else{
+  polygon([[-19,-5],[-18,-25],[-5,-14],[9,-14],[19,-25],[20,-3]],'#ac542e');
+  polygon([[-15,-9],[-15,-19],[-8,-12]],'#f3a173');
+  polygon([[11,-12],[17,-19],[17,-8]],'#f3a173');
+  ctx.beginPath();
+  ctx.ellipse(0,0,21,17,0,0,Math.PI*2);
+  ctx.fillStyle='#dc7842';ctx.fill();
+  ctx.strokeStyle='#8e472c';ctx.lineWidth=1.4;ctx.stroke();
+  polygon([[-19,3],[-10,4],[0,9],[8,5],[20,1],[17,10],[8,16],[-5,15],[-14,12]],'#ffebcc');
+  rounded(-10,-21,22,9,4,activeTruck.color,'#203f38');
+  rounded(-8,-14,29,4,2,activeTruck.at?activeTruck.trim:'#2a5047');
+  if(activeTruck.at===100){rounded(-16,-23,34,11,5,'#cb392c','#882b22');rounded(-3,-24,8,10,2,'#ffdb63');}
+  if(blinking){line(-6,-6,-2,-6,'#352821',1.3);line(6,-5,10,-5,'#352821',1.3);}
+  else{circle(-4,-6,1.7,'#352821');circle(8,-5,1.7,'#352821');}
+  circle(14,5,2.8,'#4b3328');
+  ctx.beginPath();ctx.moveTo(6,9);ctx.quadraticCurveTo(10,13+wave*2,15,9);
+  ctx.strokeStyle='#643925';ctx.lineWidth=1.5;ctx.stroke();
+ }
  circle(20,25,8,'#36584f','#253b36');
- line(9,26,16,23,'#dc7842',5);
+ line(9,26,16,23,fur[id],5);
  if(wave>0){
   const handX=-19+wave*(Math.sin(time/59)*3.5-4),handY=19-wave*24;
   line(-13,23,-20,20-8*wave,'#315b53',7);
   line(-20,20-8*wave,handX,handY+3,'#315b53',6);
   ctx.save();ctx.translate(handX,handY);ctx.rotate(Math.sin(time/59)*.45*wave);
-  rounded(-3.8,-5,7.6,10,3.6,'#e5915e','#9e5331');
-  circle(3.1,1.8,1.65,'#e5915e');ctx.restore();
+  rounded(-3.8,-5,7.6,10,3.6,fur[id],'#573426');
+  circle(3.1,1.8,1.65,fur[id]);ctx.restore();
  }
  ctx.restore();
 }
@@ -997,6 +1002,7 @@ const challengeIcon=`<svg aria-hidden="true" viewBox="0 0 64 50"><g stroke="#643
  <circle cx="32" cy="21" r="19" fill="#ffa52e"/><circle cx="32" cy="21" r="15" fill="#ffd852" stroke="#fff0a2"/>
  <path fill="#fff6bb" stroke="#ad5b17" d="M32 8 36 16 45 18 38 24 40 33 32 28 24 33 26 24 19 18 28 16Z"/></g></svg>`;
 function updateHome(){
+ homeCourier($('home-courier') as HTMLCanvasElement,driver.avatar);
  const labels=[['Play','Resume','Garage','Challenges','My player','Rotate','Tray','Hint'],['खेलें','जारी रखें','गैरेज','आज की चुनौती','चालक','घुमाएँ','ट्रे','संकेत'],['રમો','ચાલુ રાખો','ગેરેજ','આજનો પડકાર','ડ્રાઇવર','ફેરવો','ટ્રે','સંકેત']][driver.language]??[];
  if(labels.length){
   ['garage','challenges','profile'].forEach((id,i)=>$(id).innerHTML=[garageIcon,challengeIcon,'<span aria-hidden="true">'+avatars[driver.avatar]+'</span>'][i]+labels[i+2]);
