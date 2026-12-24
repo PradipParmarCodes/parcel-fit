@@ -4,7 +4,7 @@ import {levelSpecs} from '../src/levels';
 import {difficultyOrder,deliveryNumber,nextDelivery,difficultyOf,firstUnsolved,canPlayLevel} from '../src/difficulty';
 import {routes} from '../src/routes';
 
-assert.equal(levels.length,85);
+assert.equal(levels.length,500);
 assert.equal(new Set(difficultyOrder).size,levels.length);
 assert.deepEqual([...difficultyOrder].sort((a,b)=>a-b),levels.map((_,index)=>index));
 assert.equal(difficultyOrder[0],0);
@@ -77,6 +77,8 @@ for(const [index,l]of levels.entries()){
  g.index=index;g.restart();assert.equal(g.history.length,0);assert(g.state.every(p=>p===null));
  for(const p of l.parcels)assert.deepEqual(rotate(p.cells,4),p.cells);
  assert(timedSolve(l,g.state),`Empty level ${index+1} must be solvable`);
+ const independent=solve(l,g.state,true);
+ assert(independent&&independent.every((p,id)=>p&&valid(l,independent,id,p)), 'Independent solve failed at '+index);
  let hints=0;while(!g.complete&&hints++<l.parcels.length+1){assert(help(g));assert(timedSolve(l,g.state));}
  assert(g.complete,`Hints must complete level ${index+1}`);
  console.log(`PASS level ${index+1}: unique connected shapes, stored solution, usable-cell coverage, fixed cargo, rotation, undo, restart, completion and hints`);

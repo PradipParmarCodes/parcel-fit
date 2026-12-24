@@ -2,6 +2,7 @@ import {
  AdMob,
  BannerAdPluginEvents,
  BannerAdPosition,
+ MaxAdContentRating,
  BannerAdSize,
  InterstitialAdPluginEvents,
  RewardAdPluginEvents,
@@ -18,6 +19,8 @@ export type NativeAdsOptions={
  enabled:boolean;
  onPause:()=>void;
  onResume:()=>void;
+ retry:()=>void;
+ privacyRequired:(value:boolean)=>void;
 };
 
 /** Native Android AdMob placements used by the Capacitor app. */
@@ -28,6 +31,27 @@ export class NativeAds {
  private interstitialPrepared=false;
  private interstitialLoad:Promise<boolean>|null=null;
  private bannerVisible=false;
+ private wantsBanner=false;
+ private timer?:ReturnType<typeof setTimeout>;
+ private delay=30000;
+
+ private retryLater(){
+  if(this.timer)return;
+  this.timer=setTimeout(()=>{
+   this.timer=undefined;
+   if(!document.hidden)this.options.retry();
+  },this.delay);
+  this.delay=Math.min(this.delay*2,300000);
+ }
+
+ async privacy(){
+  await AdMob.showPrivacyOptionsForm();
+  await this.setHomeVisible(false);
+  this.interstitialPrepared=false;
+  this.initialization=null;
+  this.ready=false;
+  this.options.retry();
+ }
  private bannerSizeListenerAdded=false;
 
  constructor(private options:NativeAdsOptions){this.testing=options.testing;}
@@ -37,7 +61,7 @@ export class NativeAds {
  initialize():Promise<boolean>{
   if(this.initialization)return this.initialization;
   if(!this.options.enabled){this.initialization=Promise.resolve(false);return this.initialization;}
-  this.initialization=this.initializeOnce().then(ready=>{this.ready=ready;return ready;});
+  this.initialization=this.initializeOnce().then(ready=>{this.ready=ready;if(!ready){this.initialization=null;this.retryLater();}return ready;});
   return this.initialization;
  }
 
@@ -45,9 +69,10 @@ export class NativeAds {
   try{
    try{this.testing=this.testing||(await NativeBuild.getBuildInfo()).debug;}catch{}
    const consent=await AdMob.requestConsentInfo();
-   const result=consent.isConsentFormAvailable?await AdMob.showConsentForm():consent;
+   this.options.privacyRequired(consent.privacyOptionsRequirementStatus==='REQUIRED');
+   const result=consent.isConsentFormAvailable&&consent.status==='REQUIRED'?await AdMob.showConsentForm():consent;
    if(!result.canRequestAds)return false;
-   await AdMob.initialize();
+   await AdMob.initialize({maxAdContentRating:MaxAdContentRating.General,tagForChildDirectedTreatment:true});
    void this.prepareInterstitial();
    return true;
   }catch(error){
@@ -57,8 +82,9 @@ export class NativeAds {
  }
 
  async setHomeVisible(visible:boolean):Promise<void>{
-  if(!await this.initialize())return;
-  if(visible===this.bannerVisible)return;
+  this.wantsBanner=visible;
+  if(visible&&!await this.initialize())return;
+  if(this.wantsBanner!==visible||visible===this.bannerVisible)return;
   this.bannerVisible=visible;
   if(!visible){
    this.options.home.style.setProperty('--native-banner-space','0px');
@@ -66,24 +92,30 @@ export class NativeAds {
    return;
   }
   this.options.home.style.setProperty('--native-banner-space','50px');
+  try{
   if(!this.bannerSizeListenerAdded){
+   await AdMob.addListener(BannerAdPluginEvents.FailedToLoad,error=>this.bannerFailed(error));
+   await AdMob.addListener(BannerAdPluginEvents.Loaded,()=>{this.delay=30000;});
    this.bannerSizeListenerAdded=true;
    await AdMob.addListener(BannerAdPluginEvents.SizeChanged,size=>{
     if(this.bannerVisible)this.options.home.style.setProperty('--native-banner-space',`${size.height}px`);
    });
   }
-  try{
+   if(!this.wantsBanner)return;
    await AdMob.showBanner({
     adId:bannerId,
     adSize:BannerAdSize.ADAPTIVE_BANNER,
     position:BannerAdPosition.BOTTOM_CENTER,
     isTesting:this.testing,
    });
-  }catch(error){
+  }catch(error){this.bannerFailed(error);}
+ }
+
+ private bannerFailed(error:unknown){
    this.bannerVisible=false;
    this.options.home.style.setProperty('--native-banner-space','0px');
    console.warn('AdMob banner failed to load',error);
-  }
+   if(this.wantsBanner)this.retryLater();
  }
 
  async showInterstitial():Promise<void>{

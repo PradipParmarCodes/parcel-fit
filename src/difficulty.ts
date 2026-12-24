@@ -1,3 +1,4 @@
+import {campaign} from './campaign';
 import { difficultyOrder } from './levels';
 
 export { difficultyOrder };
@@ -17,6 +18,7 @@ export function nextDelivery(index: number): number {
 }
 
 export function difficultyOf(index: number): typeof difficultyBands[number] {
+  if(index>=85)return difficultyBands[Math.max(1,campaign[index-85][3])];
   const rank = deliveryNumber(index) - 1;
   return difficultyBands[bandStarts.filter(start => rank >= start).length - 1];
 }

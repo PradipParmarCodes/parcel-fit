@@ -1,3 +1,9 @@
+import {rememberReplay,lastReplay,renderReplay} from './replay';
+import {configured,joined,queue,comparison,installOnline,flush} from './online';
+import type {Move} from './competition';
+import {fleet,equipment,previewTruck} from './fleet';
+import {driver,equipped,recordDaily,recordBest,saveDriver,streak,dayNumber,weekNumber,weekend,modes,specialIndex,type Mode,avatars,names,badges,paints} from './driver';
+import {NativeBuild} from './native-build';
 import './style.css';
 import {App} from '@capacitor/app';
 import {Capacitor} from '@capacitor/core';
@@ -10,17 +16,27 @@ import {difficultyOrder,difficultyBands,difficultyOf,deliveryNumber,nextDelivery
 import {landingPose,landingImpactMs,landingDurationMs,sparkleAlpha,truckArrivalMs,truckDepartureDelayMs,truckDepartureMs,truckTravelOffset,suspensionBounce,waveLift} from './juice';
 import {fitStage} from './layout';
 import {readProgress,saveVersion,writeProgress,type Guide} from './progress';
-import {Game,levels,rotate,valid,solve,help,type Cell,type Placement} from './engine';
+import {Game,levels,rotate,valid,solve,blockedTrayPieces,help,type Cell,type Placement} from './engine';
 import {actionCount,emptyAttempt,starText,starsFor,type AttemptStats,type StarRating} from './stars';
 import {freeHintsFor,shouldOfferRewardedHint} from './hints';
 import {createAds,type AdHost} from './ads';
 import {NativeAds} from './native-ads';
+import {recordDelivery,showLeague} from './rivals';
 import {fetchUpdateManifest,requiresUpdate,type UpdateManifest} from './update';
 
-const game=new Game();
+let game=new Game();
 const restored=readProgress();
 let packings=restored?.packings??levels.map(l=>l.parcels.map(()=>null));
 let completed=restored?.completed??levels.map(()=>false);
+let clearCount=completed.filter(Boolean).length;
+let activeTruck=equipped(clearCount);
+let runStart=0;
+let cupStars=0;
+let replayTimer:ReturnType<typeof setInterval>|undefined;
+let trace:Move[]=[];
+let runNumber=0;
+let special:{mode:Mode;step:number;day:number}|null=null;
+let campaignState:{game:Game;activeAttempt:AttemptStats;guide:Guide;selected:number;rotation:number;bonusHints:number;rewardedHintUsed:boolean}|null=null;
 const hintedAttempts=restored?.hintedAttempts??levels.map(()=>false);
 const hintFreeClears=restored?.hintFreeClears??levels.map(()=>false);
 const bestStars=restored?.bestStars??levels.map(()=>0);
@@ -76,11 +92,17 @@ const nativeAds=nativeApp?new NativeAds({
  testing:window.location.search.includes('ads=test'),
  onPause:()=>{adOpen=true;},
  onResume:()=>{adOpen=false;requestGameFrame();},
+ retry:()=>void startAds(),
+ privacyRequired:value=>{$('privacy-options').hidden=!value;},
 }):null;
-if(nativeAds)void nativeAds.initialize().then(ready=>{
- if(ready&&!homeElement.hidden)void nativeAds.setHomeVisible(true);
- update();
-});
+async function startAds(){
+ if(!nativeAds||requiredUpdate)return;
+ const wasReady=nativeAds.canRequestAds;
+ if(await nativeAds.initialize()){
+  if(!homeElement.hidden&&!requiredUpdate)void nativeAds.setHomeVisible(true);
+  if(!wasReady)update();
+ }
+}
 const homeAdSlot=document.querySelector<HTMLElement>('.home-ad-slot');
 const homeAdContainer=$('container-9dedbeb1a7039a5b63a52d317c3a8904');
 if(nativeApp){
@@ -106,26 +128,53 @@ function showRequiredUpdate(manifest:UpdateManifest):void{
  updateOpen.disabled=false;
  if(!updateDialog.open)updateDialog.showModal();
 }
+const updateKey='parcel-fit-min-build';
 async function checkForRequiredUpdate():Promise<void>{
- if(!nativeApp||updateCheckInFlight||typeof navigator==='undefined'||!navigator.onLine)return;
+ if(!nativeApp||updateCheckInFlight)return;
  updateCheckInFlight=true;
  try{
-  const [appInfo,manifest]=await Promise.all([App.getInfo(),fetchUpdateManifest()]);
-  if(!manifest){
-   if(updateDialog.open)$('update-message').textContent='Connect to the internet, then tap Check again.';
-   return;
+  const info=await App.getInfo();
+  const installed=Number(info.build);
+  let minimum=0;
+  try{minimum=Number(localStorage.getItem(updateKey))||0;}catch{}
+  const online=navigator.onLine;
+  const play=online?await Promise.race([
+   NativeBuild.checkUpdate().catch(()=>null),
+   new Promise<null>(resolve=>setTimeout(()=>resolve(null),3500))
+  ]):null;
+  if(play){
+   minimum=play.code;
+   try{localStorage.setItem(updateKey,String(minimum));}catch{}
   }
-  if(requiresUpdate(appInfo.version,manifest.minimumVersion))showRequiredUpdate(manifest);
-  else if(updateDialog.open){requiredUpdate=null;updateDialog.close();}
- }catch{
-  if(updateDialog.open)$('update-message').textContent='Update check failed. Connect to the internet and try again.';
- }finally{updateCheckInFlight=false;}
+  // Only use the website fallback when Play cannot confirm device eligibility.
+  const manifest=!play&&online?await fetchUpdateManifest():null;
+  if(minimum>installed||manifest&&requiresUpdate(info.version,manifest.minimumVersion)){
+   drag=null;
+   void nativeAds?.setHomeVisible(false);
+   showRequiredUpdate(minimum>installed?{
+    minimumVersion:'build '+minimum,latestVersion:'build '+minimum,storeUrl:'https://play.google.com/store/apps/details?id=com.parcelbox.game',
+    message:'Your progress is saved. Update Parcel Fit to continue.'
+   }:manifest!);
+  }else if(play||manifest){
+   requiredUpdate=null;
+   if(updateDialog.open)updateDialog.close();
+   requestGameFrame();
+  }else if(updateDialog.open)$('update-message').textContent='Connect to the internet and check again.';
+ }catch(error){console.warn('Update check failed',error);}
+ finally{updateCheckInFlight=false;void startAds();}
 }
 updateDialog.addEventListener('cancel',event=>event.preventDefault());
-updateOpen.onclick=()=>{
+updateOpen.onclick=async()=>{
  if(!requiredUpdate)return;
- try{window.open(requiredUpdate.storeUrl,'_system');}catch{window.location.href=requiredUpdate.storeUrl;}
+ updateOpen.disabled=true;
+ try{
+  const result=await NativeBuild.checkUpdate({start:true}).catch(()=>null);
+  if(!result?.started)await NativeBuild.openStore();
+ }catch{$('update-message').textContent='Open Google Play and search for Parcel Fit.';}
+ finally{updateOpen.disabled=false;}
 };
+$('update-exit').onclick=()=>void App.exitApp();
+$('privacy-options').onclick=()=>void nativeAds?.privacy().catch(()=>notify('Privacy choices unavailable. Please retry.','error'));
 updateRetry.onclick=()=>void checkForRequiredUpdate();
 if(nativeApp){
  window.addEventListener('online',()=>void checkForRequiredUpdate());
@@ -187,16 +236,23 @@ function drawDelight(time:number,offset:number){
 let feedbackPersistent=false;
 type Rect={x:number;y:number;s:number};
 type Hit=Rect&{id:number;cells:Cell[]};
-type Drag={id:number;x:number;y:number;startX:number;startY:number;touch:boolean;r:number;ox:number;oy:number;moved:boolean;pointer:number;tilt:number;liftAt:number};
+type Drag={frame:DOMRect;id:number;x:number;y:number;startX:number;startY:number;touch:boolean;r:number;ox:number;oy:number;moved:boolean;pointer:number;tilt:number;tiltedAt:number;liftAt:number};
 type Motion={id:number;start:number;from:Rect;to:Rect;r:number;kind:'snap'|'return'|'reject'};
 let drag:Drag|null=null,motion:Motion|null=null;
 let spin:{id:number;start:number}|null=null;
 let hits:Hit[]=[];
+let noRoom:boolean[]=[];
+const shapes=new WeakMap<Cell[],Cell[][]>();
 
 function board(){return stage.board;}
 function roadY(){return stage.road;}
 function uiFont(px:number){return px*W/cssWidth;}
-function cells(id:number,r:number){return rotate(game.level.parcels[id].cells,r);}
+function cells(id:number,r:number){
+ const source=game.level.parcels[id].cells;
+ let rotations=shapes.get(source);
+ if(!rotations){rotations=[0,1,2,3].map(turn=>rotate(source,turn));shapes.set(source,rotations);}
+ return rotations[r];
+}
 function bounds(c:Cell[]){return {w:Math.max(...c.map(p=>p[0]))+1,h:Math.max(...c.map(p=>p[1]))+1};}
 function tray(id:number):Rect{
  const slot=stage.slots[id],shape=cells(id,id===selected?rotation:0),size=bounds(shape),padding=16;
@@ -225,14 +281,14 @@ function drawTutorial(time:number){
  ctx.shadowColor='#61794933';ctx.shadowBlur=8;circle(x,y,uiFont(13),'#fffcf1','#a88c4e',1.5);text('↑',x,y+uiFont(5),uiFont(20),'#a58440','center',true);ctx.restore();
 }
 function target(id:number):Rect{const p=game.state[id];if(!p)return tray(id);const b=board();return {x:b.x+p.x*b.s,y:b.y+p.y*b.s,s:b.s};}
-function lift(){return drag?.touch?65*W/canvas.getBoundingClientRect().width:17;}
+function lift(){return drag?.touch?uiFont(65):17;}
 function floating():Rect{const b=board();return {x:drag!.x-drag!.ox*b.s,y:drag!.y-lift()-drag!.oy*b.s,s:b.s};}
 function preview():Exclude<Placement,null>{const b=board(),f=floating();return {x:Math.round((f.x-b.x)/b.s),y:Math.round((f.y-b.y)/b.s),r:drag!.r};}
 function intersectsVan(){if(!drag)return false;const b=board(),f=floating(),size=bounds(cells(drag.id,drag.r));return f.x+size.w*b.s>b.x-12&&f.x<b.x+game.level.w*b.s+12&&f.y+size.h*b.s>b.y-12&&f.y<b.y+game.level.h*b.s+12;}
 function rounded(x:number,y:number,w:number,h:number,r:number,fill:string|CanvasGradient,stroke?:string){ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1.3;ctx.stroke();}}
 function text(str:string,x:number,y:number,size:number,color:string,align:CanvasTextAlign='left',bold=false){ctx.fillStyle=color;ctx.font=`${bold?'600 ':''}${size}px Arial`;ctx.textAlign=align;ctx.fillText(str,x,y);}
 function line(x:number,y:number,x2:number,y2:number,color:string,width=1){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();}
-function parcel(id:number,shape:Cell[],rect:Rect,options:{ghost?:boolean;ok?:boolean;lifted?:boolean;selected?:boolean;scale?:number;angle?:number;scaleX?:number;scaleY?:number}={}){
+function parcel(id:number,shape:Cell[],rect:Rect,options:{blocked?:boolean;ghost?:boolean;ok?:boolean;lifted?:boolean;selected?:boolean;scale?:number;angle?:number;scaleX?:number;scaleY?:number}={}){
  const {x,y,s}=rect,dim=bounds(shape),solid=new Set(shape.map(([x,y])=>`${x},${y}`));
  ctx.save();
  const cx=x+dim.w*s/2,cy=y+dim.h*s/2;
@@ -256,7 +312,7 @@ function parcel(id:number,shape:Cell[],rect:Rect,options:{ghost?:boolean;ok?:boo
  ctx.fillStyle=paper;ctx.fill(path);
  ctx.save();ctx.clip(path);
  // Fibers are decorative but expensive on a low-end canvas.
- if(!lowEndDevice)for(const [px,py] of shape){
+ if(!activeTruck.at&&!driver.contrast&&!lowEndDevice&&!options.lifted)for(const [px,py] of shape){
   const cellX=x+px*s,cellY=y+py*s;
   for(let i=0;i<12;i++){
    const fiberX=cellX+s*(.06+(i*37%89)/100);
@@ -264,6 +320,12 @@ function parcel(id:number,shape:Cell[],rect:Rect,options:{ghost?:boolean;ok?:boo
    line(fiberX,fiberY,fiberX+s*.045,fiberY+s*.012,i%2?'#fff2d14c':'#71492625');
   }
  }
+ if(activeTruck.at||driver.contrast){
+  ctx.fillStyle=driver.contrast?['#ffe75e','#a4ecff','#fac7ff','#96eeae','#ffac76','#cccaff'][id]:[activeTruck.trim,'#eedcb3','#b3d9de','#f3c2b1','#d9d4ae','#ced2ea'][id];
+  ctx.fill(path);
+  if(!driver.contrast)equipment(ctx,activeTruck,id,shape,x,y,s);
+  else for(const [a,b] of shape)text(String.fromCharCode(65+id),x+(a+.5)*s,y+(b+.66)*s,s*.46,'#202f38','center',true);
+ }else{
  const tape=ctx.createLinearGradient(x,y,x+dim.w*s,y+dim.h*s);
  tape.addColorStop(0,'#fff2c5aa');
  tape.addColorStop(1,'#d29a568b');
@@ -272,6 +334,7 @@ function parcel(id:number,shape:Cell[],rect:Rect,options:{ghost?:boolean;ok?:boo
  ctx.fillRect(x,y+dim.h*s*.5-s*.085,dim.w*s,s*.17);
  line(x+dim.w*s*.5-s*.105,y,x+dim.w*s*.5-s*.105,y+dim.h*s,'#fff6d49c');
  line(x,y+dim.h*s*.5-s*.085,x+dim.w*s,y+dim.h*s*.5-s*.085,'#fff6d49c');
+ }
  ctx.restore();
  }
  // Outline only exposed edges, to make L/T parcels read as a single box.
@@ -285,7 +348,7 @@ function parcel(id:number,shape:Cell[],rect:Rect,options:{ghost?:boolean;ok?:boo
  }
  ctx.setLineDash([]);
  const [lx,ly]=shape[0],labelX=x+lx*s+s*.09,labelY=y+ly*s+s*.17;
- if(!options.ghost){
+ if(!options.ghost&&!activeTruck.at&&!driver.contrast){
  rounded(labelX+1,labelY+2,s*.79,s*.58,3,'#76502e3b');
   rounded(labelX,labelY,s*.79,s*.58,3,'#fffaf0','#9d794d');
   if(s>=14){
@@ -301,7 +364,21 @@ function parcel(id:number,shape:Cell[],rect:Rect,options:{ghost?:boolean;ok?:boo
  else{ctx.strokeRect(-s*.09,-s*.1,s*.16,s*.11);ctx.beginPath();ctx.moveTo(-s*.01,s*.01);ctx.lineTo(-s*.01,s*.12);ctx.moveTo(-s*.07,s*.12);ctx.lineTo(s*.05,s*.12);ctx.stroke();}ctx.restore();
  
  }
- if(options.selected&&!options.ghost){ctx.save();ctx.strokeStyle='#346d55';ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.stroke(path);ctx.restore();}
+ if(!options.ghost&&(game.level.upright===id||game.level.chilled?.id===id)){
+  const cx=x+(lx+.5)*s,cy=y+(ly+.5)*s;
+  circle(cx,cy,s*.31,game.level.upright===id?'#804019':'#086587','white',1.5);
+  text(game.level.upright===id?'↑':'❄',cx,cy+s*.15,s*.45,'white','center',true);
+ }
+ if(options.blocked){
+  ctx.fillStyle='#db2129ac';ctx.fill(path);
+  ctx.strokeStyle='#9e1924';ctx.lineWidth=2;ctx.stroke(path);
+  const cx=x+(lx+.5)*s,cy=y+(ly+.5)*s,d=s*.13;
+  circle(cx,cy,s*.28,'#a51522','#fff4e9',1.5);
+  ctx.lineCap='round';
+  line(cx-d,cy-d,cx+d,cy+d,'white',Math.max(2,s*.07));
+  line(cx+d,cy-d,cx-d,cy+d,'white',Math.max(2,s*.07));
+ }
+ else if(options.selected&&!options.ghost){ctx.save();ctx.strokeStyle='#346d55';ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.stroke(path);ctx.restore();}
  ctx.restore();
 }
 function driveOffset(time:number){
@@ -322,7 +399,12 @@ const legacyPostcards=restored?.legacyPostcards??routes.map(route=>
 let pickerRoute=-1;
 let pickerDifficulty='';
 function routeIndex(){return routes.findIndex(route=>route.name===game.level.chapter);}
-function palette(){return routes[routeIndex()]??routes[0];}
+function palette(){
+ const route=routes[routeIndex()]??routes[0];
+ if(!activeTruck.at&&!driver.paint)return route;
+ const color=paints[driver.paint]||activeTruck.color;
+ return {...route,cab:color,frame:color,door:color,roof:activeTruck.trim};
+}
 function drawFixedCargo(){
  const b=board();for(const [x,y]of game.level.blocked){const px=b.x+x*b.s,py=b.y+y*b.s,s=b.s;
  rounded(px+2,py+2,s-4,s-4,4,'#829a99','#4c6d6c');rounded(px+5,py+5,s-10,5,2,'#b3c6b8');
@@ -427,7 +509,7 @@ function drawDriver(x:number,y:number,scale:number,time:number){
  ctx.translate(x,y);
  ctx.scale(scale,scale);
  // The courier sits behind the wheel, with a scarf and a small uniform cap.
- rounded(-18,12,35,26,10,'#306b61','#254e48');
+ rounded(-18,12,35,26,10,activeTruck.color,'#254e48');
  rounded(-12,12,24,7,3,'#b4483c');
  polygon([[5,16],[14,18],[10,30],[4,24]],'#b4483c');
  polygon([[-19,-5],[-18,-25],[-5,-14],[9,-14],[19,-25],[20,-3]],'#ac542e');
@@ -438,8 +520,9 @@ function drawDriver(x:number,y:number,scale:number,time:number){
  ctx.fillStyle='#dc7842';ctx.fill();
  ctx.strokeStyle='#8e472c';ctx.lineWidth=1.4;ctx.stroke();
  polygon([[-19,3],[-10,4],[0,9],[8,5],[20,1],[17,10],[8,16],[-5,15],[-14,12]],'#ffebcc');
- rounded(-10,-21,22,9,4,'#2e6259','#203f38');
- rounded(-8,-14,29,4,2,'#2a5047');
+ rounded(-10,-21,22,9,4,activeTruck.color,'#203f38');
+ rounded(-8,-14,29,4,2,activeTruck.at?activeTruck.trim:'#2a5047');
+ if(activeTruck.at===100){rounded(-16,-23,34,11,5,'#cb392c','#882b22');rounded(-3,-24,8,10,2,'#ffdb63');}
  const wave=reducedMotion?0:game.complete?waveLift(time-completedAt-125,920):
   Math.max(waveLift(time-arrivedAt-truckArrivalMs+45,710),waveLift(time-honkedAt,660));
  const blinking=!reducedMotion&&(time+game.index*470)%4800>4670;
@@ -536,9 +619,13 @@ function truck(time:number,offset:number,rise:number){
  for(let y=0;y<game.level.h;y++)for(let x=0;x<game.level.w;x++){
   const tileX=b.x+x*b.s,tileY=b.y+y*b.s,isDarker=(x+y)%2;
   const tile=ctx.createLinearGradient(0,tileY,0,tileY+b.s);
-  tile.addColorStop(0,isDarker?'#ece1c6':'#f8efd8');
-  tile.addColorStop(1,isDarker?'#ddd0b1':'#eee1c3');
+  tile.addColorStop(0,activeTruck.at?activeTruck.floor:isDarker?'#ece1c6':'#f8efd8');
+  tile.addColorStop(1,activeTruck.at?(isDarker?activeTruck.floor:'#fff9e5'):isDarker?'#ddd0b1':'#eee1c3');
   rounded(tileX+1,tileY+1,b.s-2,b.s-2,2,tile);
+  if(game.level.chilled?.x===x&&game.level.chilled.y===y){
+   rounded(tileX+2,tileY+2,b.s-4,b.s-4,4,'#b1e7f8','#086587');
+   text('❄',tileX+b.s*.5,tileY+b.s*.69,b.s*.54,'#086587','center',true);
+  }
   line(tileX+3,tileY+2,tileX+b.s-4,tileY+2,'#fffaf093');
  }
  line(b.x-10,b.y+h+13,b.x+w+10,b.y+h+13,'#f3dca1',2);
@@ -586,8 +673,9 @@ function truck(time:number,offset:number,rise:number){
  rounded(right+15,hood+9,12,4,2,'#8c714b');
  // A simple parcel emblem on the door.
  const badgeX=right+cab*.42;
- rounded(badgeX-8,hood+16,17,14,3,'#c38a56','#946132');
- line(badgeX,hood+17,badgeX,hood+29,'#f4d194',3);
+ if(activeTruck.at)text(activeTruck.symbol,badgeX,hood+30,18,'#374330','center');
+ else{rounded(badgeX-8,hood+16,17,14,3,'#c38a56','#946132');
+ line(badgeX,hood+17,badgeX,hood+29,'#f4d194',3);}
  rounded(right+cab-3,hood+11,11,14,4,headlightsOn?'#ffffdf':'#ffe8a8','#b18d59');
  rounded(right+cab-2,bottom-5,17,9,3,'#b5c2a5','#456e56');
  const honkAge=(time-honkedAt)/480;
@@ -604,12 +692,53 @@ function truck(time:number,offset:number,rise:number){
  const spinning=offset/25;
  for(const x of [b.x+42,right+cab*.57]){circle(x,bottom+16,25,'#2f4841','#263e36',3);circle(x,bottom+16,20,'#40514a','#192d28',1.5);circle(x,bottom+16,15,'#9aa589','#516956',2);ctx.save();ctx.translate(x,bottom+16);ctx.rotate(spinning);for(let i=0;i<4;i++){ctx.rotate(Math.PI/2);line(4,0,12,0,'#dbe3bc',3);}circle(0,0,5,'#dce5c1');ctx.restore();}
 }
+// Cache only the stationary scene, never the current drag preview or effects.
+let dragScene:HTMLCanvasElement|undefined;
+let cachedDrag:Drag|null=null;
+let previewCell:{x:number;y:number;r:number;ok:boolean}|null=null;
+function rememberScene(d:Drag){
+ if(typeof document.createElement!=='function')return;
+ dragScene??=document.createElement('canvas');
+ if(dragScene.width!==canvas.width)dragScene.width=canvas.width;
+ if(dragScene.height!==canvas.height)dragScene.height=canvas.height;
+ const buffer=dragScene.getContext?.('2d');
+ if(!buffer||!buffer.drawImage)return;
+ buffer.clearRect(0,0,canvas.width,canvas.height);
+ buffer.drawImage(canvas,0,0);
+ cachedDrag=d;
+}
+function drawDrag(d:Drag,time:number){
+ const b=board(),shape=cells(d.id,d.r);
+ let blocked=noRoom[d.id];
+ if(intersectsVan()){
+  const p=preview();
+  if(!previewCell||p.x!==previewCell.x||p.y!==previewCell.y||p.r!==previewCell.r){
+   previewCell={...p,ok:valid(game.level,game.state,d.id,p)};
+  }
+  blocked=!previewCell.ok;
+  parcel(d.id,shape,{x:b.x+p.x*b.s,y:b.y+p.y*b.s,s:b.s},{ghost:true,ok:previewCell.ok});
+ }
+ parcel(d.id,shape,floating(),{lifted:true,selected:true,blocked,
+  scale:reducedMotion?1:1+.06*Math.min(1,Math.max(0,time-d.liftAt)/150),angle:reducedMotion?0:d.tilt*Math.exp(-Math.max(0,time-d.tiltedAt)/70)});
+}
 function render(time:number){
- if(!playing||adOpen)return;
- if(frameInterval&&time-lastRenderedAt<frameInterval){requestGameFrame();return;}
+ if(!playing||adOpen||requiredUpdate)return;
+ if(frameInterval&&!drag&&!motion&&!spin&&time-lastRenderedAt<frameInterval-1){requestGameFrame();return;}
  lastRenderedAt=time;
- ctx.clearRect(0,0,W,H);hits=[];const l=game.level,b=board(),n=l.parcels.length;
- const offset=driveOffset(time),rise=truckBodyOffset(time);
+ ctx.clearRect(0,0,W,H);
+ if(!feedbackPersistent&&time>feedbackUntil&&feedbackUntil>0){
+  $('feedback').classList.remove('show');feedbackUntil=0;
+ }
+ if(drag?.moved&&drag===cachedDrag&&dragScene){
+  ctx.drawImage(dragScene,0,0,W,H);
+  drawDrag(drag,time);
+  drawDelight(time,0);
+  requestGameFrame();
+  return;
+ }
+ cachedDrag=null;previewCell=null;
+ hits=[];const l=game.level,b=board(),n=l.parcels.length;
+ const offset=drag?.moved?0:driveOffset(time),rise=drag?.moved?0:truckBodyOffset(time);
  if(game.complete&&!deliveryDone){
   const deliveryAge=time-completedAt;
   if(!stampPlayed&&deliveryAge>350){stampPlayed=true;sound.play('stamp');}
@@ -623,7 +752,6 @@ function render(time:number){
  drawTruckDust(time);
  ctx.save();ctx.translate(offset,0);truck(time,offset,rise);ctx.translate(0,rise);
  if(guidedTarget&&guide==='drag'&&!drag){const q=guidedTarget;parcel(q.id,cells(q.id,q.p.r),{x:b.x+q.p.x*b.s,y:b.y+q.p.y*b.s,s:b.s},{ghost:true,ok:true});}
- if(drag?.moved&&intersectsVan()){const p=preview(),ok=valid(l,game.state,drag.id,p);parcel(drag.id,cells(drag.id,p.r),{x:b.x+p.x*b.s,y:b.y+p.y*b.s,s:b.s},{ghost:true,ok});}
  game.state.forEach((p,id)=>{if(!p||drag?.id===id&&drag.moved||motion?.id===id)return;const rect=target(id),shape=cells(id,p.r);drawParcel(id,shape,rect,time);if(!game.complete)hits.push({id,...rect,cells:shape});});
  rowWaves=rowWaves.filter(w=>time-w.start<750);
  for(const wave of rowWaves){const t=(time-wave.start)/750;if(t<0)continue;ctx.save();ctx.globalAlpha=reducedMotion?0:(1-t)*.22;rounded(b.x,b.y+wave.row*b.s,l.w*b.s,b.s,2,'#fff3b3');ctx.globalAlpha=reducedMotion?0:(1-t)*.6;line(b.x,b.y+(wave.row+.5)*b.s,b.x+l.w*b.s*Math.min(1,t*2),b.y+(wave.row+.5)*b.s,'#fff5b9',2);ctx.restore();}
@@ -654,12 +782,11 @@ function render(time:number){
  drawTutorial(time);
  if(motion&&!(game.state[motion.id]&&motion.kind==='snap'))drawMotion(time);
  if(drag?.moved){
-  parcel(drag.id,cells(drag.id,drag.r),floating(),{lifted:true,selected:true,
-   scale:reducedMotion?1:1+.06*Math.min(1,(time-drag.liftAt)/150),angle:reducedMotion?0:drag.tilt});
+  if(!motion&&!cursor)rememberScene(drag);
+  drawDrag(drag,time);
  }
  if(sparks&&!reducedMotion&&!lowEndDevice){const t=(time-sparks.start)/500;if(t>=0&&t<1){for(let i=0;i<8;i++){const a=i*Math.PI/4;ctx.save();ctx.globalAlpha=1-t;circle(sparks.x+Math.cos(a)*(12+t*45)+offset,sparks.y+Math.sin(a)*(12+t*45),3*(1-t),'#e9ba55');ctx.restore();}}else sparks=null;}
  drawDelight(time,offset);
- if(!feedbackPersistent&&time>feedbackUntil)$('feedback').classList.remove('show');
  requestGameFrame();
 }
 function requestGameFrame(){
@@ -671,7 +798,7 @@ function drawMotion(time:number){
  if(!motion)return;const m=motion,elapsed=time-m.start,pose=landingPose(elapsed,reducedMotion),t=reducedMotion?1:Math.min(1,elapsed/landingDurationMs),ease=m.kind==='snap'?pose.progress:1-Math.pow(1-t,3);
  const r={x:m.from.x+(m.to.x-m.from.x)*ease,y:m.from.y+(m.to.y-m.from.y)*ease-(m.kind==='snap'?pose.lift:0),s:m.from.s+(m.to.s-m.from.s)*ease};
  if(m.kind==='reject'&&!reducedMotion)r.x+=Math.sin(t*5*Math.PI)*7*(1-t);
- parcel(m.id,cells(m.id,m.r),r,{scaleX:m.kind==='snap'?pose.scaleX:1,scaleY:m.kind==='snap'?pose.scaleY:1});if(m.kind==='snap'?pose.done:t>=1)motion=null;
+ parcel(m.id,cells(m.id,m.r),r,{blocked:m.kind==='reject'||noRoom[m.id],scaleX:m.kind==='snap'?pose.scaleX:1,scaleY:m.kind==='snap'?pose.scaleY:1});if(m.kind==='snap'?pose.done:t>=1)motion=null;
 }
 function drawLandingRings(time:number){
  landingRings=landingRings.filter(r=>time-r.start<600);if(reducedMotion||lowEndDevice)return;
@@ -703,10 +830,10 @@ function drawShutter(time:number){
  line(b.x+1,lip-1,b.x+w-1,lip-1,'#264c3d',Math.min(4,drop));
  if(drop>=9)rounded(midX-17,lip-8,34,5,2,'#e6d9a6','#6f7456');
 }
-function drawParcel(id:number,shape:Cell[],r:Rect,time:number){let angle=0,scale=1;if(spin?.id===id){const t=reducedMotion?1:Math.min(1,(time-spin.start)/220);angle=-(1-t)*Math.PI/2;scale=1+Math.sin(t*Math.PI)*.04;if(t===1)spin=null;}parcel(id,shape,r,{selected:id===selected,angle,scale});}
+function drawParcel(id:number,shape:Cell[],r:Rect,time:number){let angle=0,scale=1;if(spin?.id===id){const t=reducedMotion?1:Math.min(1,(time-spin.start)/220);angle=-(1-t)*Math.PI/2;scale=1+Math.sin(t*Math.PI)*.04;if(t===1)spin=null;}parcel(id,shape,r,{blocked:noRoom[id],selected:id===selected,angle,scale});}
 function notify(message:string,kind:'normal'|'error'|'success'='normal',persistent=false){$('feedback').textContent=message;$('feedback').className=`feedback show ${kind}`;feedbackUntil=performance.now()+2600;feedbackPersistent=persistent;}
 function resetAttempt(){activeAttempt=emptyAttempt();bonusHints=0;rewardedHintUsed=false;attempts[game.index]=structuredClone(activeAttempt);lastRunStars=0;newBest=false;}
-function persist(){packings[game.index]=structuredClone(game.state);attempts[game.index]=structuredClone(activeAttempt);writeProgress({version:saveVersion,index:game.index,state:game.state,completed,guide,packings,legacyPostcards,hintedAttempts,hintFreeClears,bestStars,attempts});}
+function persist(){if(special)return;packings[game.index]=structuredClone(game.state);attempts[game.index]=structuredClone(activeAttempt);writeProgress({version:saveVersion,index:game.index,state:game.state,completed,guide,packings,legacyPostcards,hintedAttempts,hintFreeClears,bestStars,attempts});}
 function finishGuide(){guide='done';guideKey='';update();}
 function openDialog(id:string){drag=null;const dialog=$(id) as HTMLDialogElement;if(!dialog.open)dialog.showModal();}
 function closeDialog(id:string){($(id) as HTMLDialogElement).close();}
@@ -780,14 +907,14 @@ function openAchievements(opener:HTMLElement){
 }
 
 function renderFinishRating(){
- const rating=Math.max(0,Math.min(3,lastRunStars||bestStars[game.index]||0)) as StarRating;
+ const rating=Math.max(0,Math.min(3,lastRunStars||(special?0:bestStars[game.index])||0)) as StarRating;
  const stars=$('finish-stars');
  stars.innerHTML=Array.from({length:3},(_,index)=>`<span${index<rating?' class="earned"':''}></span>`).join('');
  stars.setAttribute('aria-label',`${rating} of 3 stars`);
  const summary=$('finish-performance');
  summary.hidden=!game.complete;
  if(!game.complete)return;
- const best=bestStars[game.index]||rating;
+ const best=special?rating:bestStars[game.index]||rating;
  const bestLabel=newBest?' · New best!':best>rating?` · Best ${best}/3`:'';
  const hintLabel=activeAttempt.hints?` · ${activeAttempt.hints} hint${activeAttempt.hints===1?'':'s'}`:'';
  summary.textContent=`${rating}/3 stars · ${actionCount(activeAttempt)} actions${hintLabel}${bestLabel}`;
@@ -824,6 +951,8 @@ function deliveryCard(index:number){
   </button>`;
 }
 
+let pickerPage=0;
+const pageSize=30;
 function drawLevelPicker(){
  ($('route-filter') as HTMLSelectElement).value=pickerRoute<0?'':String(pickerRoute);
  ($('difficulty-filter') as HTMLSelectElement).value=pickerDifficulty;
@@ -833,11 +962,19 @@ function drawLevelPicker(){
  const done=entries.filter(index=>completed[index]).length;
  $('route-summary').textContent=`${done} / ${entries.length} complete`;
  const list=$('level-list');
- list.innerHTML=entries.length?entries.map(deliveryCard).join(''):'<p class="level-empty">No levels match these filters.</p>';
+ const pages=Math.max(1,Math.ceil(entries.length/pageSize));
+ pickerPage=Math.max(0,Math.min(pages-1,pickerPage));
+ $('page-indicator').textContent='Page '+(pickerPage+1)+' / '+pages;
+ ($('page-back') as HTMLButtonElement).disabled=pickerPage===0;
+ ($('page-next') as HTMLButtonElement).disabled=pickerPage===pages-1;
+ list.innerHTML=entries.length?entries.slice(pickerPage*pageSize,(pickerPage+1)*pageSize).map(deliveryCard).join(''):'<p class="level-empty">No levels match these filters.</p>';
  list.scrollTop=0;
 }
 
+$('page-back').onclick=()=>{pickerPage--;drawLevelPicker();};
+$('page-next').onclick=()=>{pickerPage++;drawLevelPicker();};
 function openLevels(){
+ pickerPage=Math.floor((deliveryNumber(homeDestination())-1)/pageSize);
  pickerRoute=-1;pickerDifficulty='';
  drawLevelPicker();
  openDialog('levels-dialog');
@@ -848,14 +985,23 @@ function homeDestination(){
 }
 
 function updateHome(){
+ const labels=[['Play','Resume','Garage','Daily & modes','Driver','Rotate','Tray','Hint'],['खेलें','जारी रखें','गैरेज','आज की चुनौती','चालक','घुमाएँ','ट्रे','संकेत'],['રમો','ચાલુ રાખો','ગેરેજ','આજનો પડકાર','ડ્રાઇવર','ફેરવો','ટ્રે','સંકેત']][driver.language]??[];
+ if(labels.length){
+  ['garage','challenges','profile'].forEach((id,i)=>$(id).textContent=labels[i+2]);
+  $('return').textContent=labels[6];$('rotate').innerHTML='<span aria-hidden="true">↻</span>'+labels[5];
+ }
  const index=homeDestination();
  const packing=packings[index];
- $('home-play-title').textContent=packing.some(Boolean)&&!packing.every(Boolean)?'Resume':'Play';
+ $('home-play-title').textContent=packing.some(Boolean)&&!packing.every(Boolean)?labels[1]:labels[0];
  $('home-level-label').textContent=`Level ${deliveryNumber(index)}`;
 }
 
 function showHome(){
- playing=false;adOpen=false;adTransitioning=false;drag=null;cursor=null;motion=null;spin=null;
+ leaveSpecial();
+ if(nativeApp&&!driver.review&&clearCount>=7&&!requiredUpdate){
+  driver.review=true;saveDriver();void NativeBuild.review().catch(()=>{driver.review=false;saveDriver();});
+ }
+ dragScene=undefined;cachedDrag=null;playing=false;adOpen=false;adTransitioning=false;drag=null;cursor=null;motion=null;spin=null;
  closeDialog('finish');
  gameElement.hidden=true;
  homeElement.hidden=false;
@@ -866,7 +1012,7 @@ function showHome(){
 
 function beginGame(index:number,replay=false){
  if(!canPlayLevel(index,completed))return;
- playing=true;adOpen=false;
+ activeTruck=equipped(clearCount);playing=true;adOpen=false;
  gameElement.hidden=false;
  homeElement.hidden=true;
  void nativeAds?.setHomeVisible(false);
@@ -895,21 +1041,26 @@ const worldMap=new WorldMap($('world-map-sheet'),ordinal=>{
 let mapOpener:HTMLElement|null=null;
 let pendingTrip:number|null=null;
 
-function showWorldMap(opener:HTMLElement,destination:number,driving=false){
+function showWorldMap(opener:HTMLElement,destination:number,driving=false,browse=false){
  mapOpener=opener;
  const number=deliveryNumber(destination);
  const completedCount=completed.filter(Boolean).length;
+ const nextRank=difficultyOrder.findIndex(i=>!completed[i]);
  $('world-map-title').textContent=driving?`Driving to Level ${number}`:'Delivery map';
  $('world-map-status').textContent=driving?levels[destination].name:`Current Level ${number} · ${levels[destination].name}`;
  $('world-map-progress-label').textContent=`${completedCount} / ${levels.length} deliveries complete`;
  $('world-map-progress-fill').style.width=`${completedCount/levels.length*100}%`;
  $('map-skip').hidden=!driving;
  $('map-recenter').hidden=driving;
+ const section=$('map-section') as HTMLSelectElement;
+ section.hidden=driving;
+ section.value=String(Math.floor((number-1)/25));
+ if(browse)$('world-map-status').textContent='Preview · level '+number;
  openDialog('world-map-dialog');
  worldMap.show({
   current:deliveryNumber(driving?game.index:destination)-1,
   destination:number-1,
-  stops:difficultyOrder.map(index=>({name:levels[index].name,completed:completed[index],locked:!canPlayLevel(index,completed),stars:bestStars[index]||0})),
+  stops:difficultyOrder.map((index,rank)=>({name:levels[index].name,completed:completed[index],locked:nextRank>=0&&rank>nextRank,stars:bestStars[index]||0})),
  });
  if(driving)$('map-skip').focus({preventScroll:true});
 }
@@ -927,14 +1078,23 @@ async function travelTo(index:number,opener:HTMLElement){
  closeDialog('world-map-dialog');
  beginGame(index,true);
 }
-function update(){
- resize();const done=game.state.filter(Boolean).length,total=game.state.length,complete=game.complete;
+function update(selectionOnly=false){
+ cachedDrag=null;
+ if(!selectionOnly)resize();
+ const done=game.state.filter(Boolean).length,total=game.state.length,complete=game.complete;
  if(complete&&!lastComplete){
+  recordRun();
+  if(special){
+   lastRunStars=starsFor(game.level,activeAttempt);completedAt=performance.now();deliveryDone=false;
+   stampPlayed=false;departedSound=false;sound.play('complete');
+   const b=board();burst(b.x+game.level.w*b.s/2,b.y+game.level.h*b.s*.4,30,true,landingImpactMs);
+  }else{
   const previousAchievements=achievementProgress(completed,hintFreeClears);
   const previousPostcards=earnedPostcards();
   const wasNext=firstUnsolved(completed)===game.index;
   guide='done';
   lastRunStars=starsFor(game.level,activeAttempt);
+  recordDelivery(game.index,lastRunStars);
   const previousBest=bestStars[game.index]||0;
   newBest=lastRunStars>previousBest;
   bestStars[game.index]=Math.max(previousBest,lastRunStars);
@@ -947,10 +1107,12 @@ function update(){
   newPostcard=earned<0?null:earned;stampPlayed=false;completedAt=performance.now();deliveryDone=false;departedSound=false;sound.play('complete');
   const b=board();burst(b.x+game.level.w*b.s/2,b.y+game.level.h*b.s*.4,36,true,landingImpactMs);
  }
+ }
  if(!complete&&lastComplete){unlockedLevel=undefined;newPostcard=null;newAchievements=[];showNewAchievements();completedAt=0;deliveryDone=false;feedbackPersistent=false;$('feedback').classList.remove('show');}lastComplete=complete;
- const key=game.index+JSON.stringify(game.state);if(key!==assessedState){assessedState=key;deadEnd=!complete&&!solve(game.level,game.state);}
+ const key=game.index+JSON.stringify(game.state);if(key!==assessedState){assessedState=key;noRoom=blockedTrayPieces(game.level,game.state);
+  deadEnd=!complete&&(noRoom.some(Boolean)||!solve(game.level,game.state));}
  gameElement.classList.toggle('complete',complete);gameElement.classList.toggle('has-selection',selected>=0);
- $('levelnum').textContent=`Level ${deliveryNumber(game.index)}`;
+ $('levelnum').textContent=special?(special.mode==='Weekend cup'?'Cup '+(special.step+1)+'/5':special.mode):`Level ${deliveryNumber(game.index)}`;
  $('levelnum').title=game.level.name;
  gameElement.setAttribute('data-route',game.level.theme);
  $('count').textContent=`${done} / ${total} loaded`;
@@ -961,9 +1123,10 @@ function update(){
  const firstTurn=game.index===30&&selected===0&&!game.state[0]&&rotation%2===0;
  const teaching=guide!=='done'&&!complete&&!deadEnd;
  const rotateGuideMessage=selected>=0?`Try Rotate to turn Box ${String.fromCharCode(65+selected)}.`:'Select a parcel, then try Rotate.';
- const message=deadEnd?'Try Undo or Hint.':!complete&&firstTurn?'Rotate the long parcel.':
+ const rule=[game.level.upright!==undefined?'↑ stays upright':'',game.level.chilled?'Match ❄ to the blue tile':''].filter(Boolean).join(' · ');
+ const message=noRoom.some(Boolean)?'Red parcels need space. Undo or move a box.':deadEnd?'Try Undo or Hint.':!complete&&firstTurn?'Rotate the long parcel.':
   teaching?(guide==='rotate'?rotateGuideMessage:
-   guidedTarget?'Move the highlighted parcel into the truck.':'Rotate the parcel to fit.'):'';
+   guidedTarget?'Move the highlighted parcel into the truck.':'Rotate the parcel to fit.'):rule;
  $('message').textContent=message;
  instruction.hidden=!message;
  $('guide-dismiss').hidden=!teaching;
@@ -972,13 +1135,14 @@ function update(){
  const freeHints=freeHintsFor(game.level);
  const rewardUsed=rewardedHintUsed||activeAttempt.hints>freeHints;
  const availableBonus=rewardUsed?1:bonusHints;
- const hintsLeft=Math.max(0,freeHints+availableBonus-activeAttempt.hints);
- const canWatchReward=(ads.canReward||nativeAds?.canRequestAds===true)&&!rewardUsed&&shouldOfferRewardedHint(game.level,activeAttempt);
- $('hint-label').textContent=hintsLeft?`Hint ${hintsLeft}`:canWatchReward?'Watch ad · +1':'No hints';
+ const hintsLeft=special?.mode==='Master'?0:special?.mode==='Zen'?Infinity:Math.max(0,freeHints+availableBonus-activeAttempt.hints);
+ const canWatchReward=!special&&(ads.canReward||nativeAds?.canRequestAds===true)&&!rewardUsed&&shouldOfferRewardedHint(game.level,activeAttempt);
+ $('hint-label').textContent=hintsLeft?(['Hint','संकेत','સંકેત'][driver.language]+' '+(hintsLeft===Infinity?'∞':hintsLeft)):canWatchReward?'Watch ad · +1':'No hints';
  const hintButton=$('hint-button') as HTMLButtonElement;
- hintButton.title=hintsLeft?`${hintsLeft} hint${hintsLeft===1?'':'s'} left for this delivery`:canWatchReward?'Watch a short ad for one bonus hint':'No hints left for this delivery';
+ hintButton.title=special?.mode==='Zen'?'Unlimited hints':hintsLeft?`${hintsLeft} hint${hintsLeft===1?'':'s'} left for this delivery`:canWatchReward?'Watch a short ad for one bonus hint':'No hints left for this delivery';
  hintButton.setAttribute('aria-label',hintButton.title);
- for(const [id,disabled]of [['rotate',selected<0||complete],['return',selected<0||!game.state[selected]||complete],['hint-button',complete||(hintsLeft===0&&!canWatchReward)],['undo',!game.history.length],['continue',!complete||!deliveryDone]] as const)($(id) as HTMLButtonElement).disabled=disabled;
+ for(const [id,disabled]of [['rotate',selected<0||complete||selected===game.level.upright],['return',selected<0||!game.state[selected]||complete],['hint-button',complete||(hintsLeft===0&&!canWatchReward)],['undo',!game.history.length],['continue',!complete||!deliveryDone]] as const)($(id) as HTMLButtonElement).disabled=disabled;
+ if(selectionOnly)return;
  $('finish-postcard').innerHTML=newPostcard===null?'':postcardArt(newPostcard);
  $('finish-postcard').hidden=newPostcard===null;
  const finishRating=lastRunStars||bestStars[game.index]||0;
@@ -992,32 +1156,39 @@ function update(){
  $('finish-message').hidden=newPostcard===null&&unlockedLevel===undefined;
  $('continue').textContent=completed.every(Boolean)?'Keep packing →':'Next delivery →';
  renderFinishRating();
+ if(special){
+  $('finish-kicker').textContent=special.mode.toUpperCase();
+  $('finish-title').textContent='Challenge complete!';
+  $('continue').textContent=moreSpecial()?'Next puzzle →':'Back home';
+ }
  const finish=$('finish') as HTMLDialogElement;
  if(playing&&complete&&deliveryDone&&!finish.open)finish.showModal();
  if((!playing||!complete||!deliveryDone)&&finish.open)finish.close();
  persist();
 }
-function point(e:PointerEvent){const r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
+function point(e:PointerEvent){const r=drag?.frame??canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
 function select(id:number){
  // Let an immediate input bring the loading bay into reach during the opening animation.
  arrivedAt=Math.min(arrivedAt,performance.now()-truckArrivalMs);
  if(selected!==id){rotation=game.state[id]?.r??0;selected=id;}else rotation=game.state[id]?.r??rotation;
- spin=null;update();
+ spin=null;update(true);
 }
 function animate(id:number,from:Rect,kind:Motion['kind']){motion={id,from,to:target(id),start:performance.now(),r:game.state[id]?.r??(id===selected?rotation:0),kind};}
 function place(id:number,p:Exclude<Placement,null>,from:Rect){
  const before=packedRows();
  if(game.set(id,p)){
+ trace.push([id,p]);
  activeAttempt.placements++;
  if(guide==='drag'){guide='rotate';guideKey='';}rotation=p.r;animate(id,from,'snap');loadedPulse=performance.now();const b=board(),shape=bounds(cells(id,p.r));
  sparks={x:b.x+(p.x+.5)*b.s,y:b.y+(p.y+.5)*b.s,start:loadedPulse+landingImpactMs};burst(b.x+(p.x+shape.w/2)*b.s,b.y+(p.y+shape.h/2)*b.s,9,false,landingImpactMs);landingRings.push({id,p:{...p},start:loadedPulse+landingImpactMs});
  const newRows=packedRows().filter(row=>!before.includes(row));rowWaves.push(...newRows.map(row=>({row,start:loadedPulse+landingImpactMs})));
  sound.play('snap',game.state.filter(Boolean).length-1);if(newRows.length)sound.play('row');update();
- if(deadEnd)notify('That fits, but blocks the rest. Try rearranging or ✦ Hint.','error');
+ if(noRoom.some(Boolean))notify('No space for the red parcel. Move a box or undo.','error');
+ else if(deadEnd)notify('That fits, but blocks the rest. Try rearranging or ✦ Hint.','error');
  return true;
  }
  activeAttempt.invalidDrops++;
- sound.play('reject');animate(id,from,'reject');notify('That spot is blocked or outside the truck. Try the green squares.','error');return false;
+ sound.play('reject');animate(id,from,'reject');notify('That spot is blocked or outside the truck. Try the green squares.','error');persist();return false;
 }
 function placementAt(x:number,y:number):Exclude<Placement,null>{
  const guidePlacement=guidedTarget?.id===selected?guidedTarget.p:null;
@@ -1038,47 +1209,63 @@ canvas.addEventListener('pointerdown',e=>{
  }
  e.preventDefault();motion=null;sound.play('pick');select(hit.id);
  const size=bounds(hit.cells),ox=Math.max(.5,Math.min(size.w-.5,Math.floor((p.x-hit.x)/hit.s)+.5)),oy=Math.max(.5,Math.min(size.h-.5,Math.floor((p.y-hit.y)/hit.s)+.5));
- drag={id:hit.id,...p,startX:p.x,startY:p.y,touch:e.pointerType==='touch',r:rotation,ox,oy,moved:false,pointer:e.pointerId,tilt:0,liftAt:performance.now()};canvas.setPointerCapture(e.pointerId);
+ drag={frame:canvas.getBoundingClientRect(),id:hit.id,...p,startX:p.x,startY:p.y,touch:e.pointerType==='touch',r:rotation,ox,oy,moved:false,pointer:e.pointerId,tilt:0,tiltedAt:0,liftAt:performance.now()};canvas.setPointerCapture(e.pointerId);
 });
-canvas.addEventListener('pointermove',e=>{if(!drag||drag.pointer!==e.pointerId)return;const p=point(e);if(Math.hypot(p.x-drag.startX,p.y-drag.startY)>uiFont(7)&&!drag.moved){drag.moved=true;drag.liftAt=performance.now();}drag.tilt=Math.max(-.1,Math.min(.1,(p.x-drag.x)*.002));Object.assign(drag,p);});
+canvas.addEventListener('pointermove',e=>{
+ if(!drag||drag.pointer!==e.pointerId)return;
+ const p=point(e),now=performance.now();
+ if(!drag.moved&&Math.hypot(p.x-drag.startX,p.y-drag.startY)>uiFont(7)){
+  drag.moved=true;
+  drag.liftAt=now;
+ }
+ const tilt=Math.max(-.08,Math.min(.08,(p.x-drag.x)*.002));
+ const previous=drag.tilt*Math.exp(-(now-drag.tiltedAt)/70);
+ drag.tilt=previous*.6+tilt*.4;
+ drag.tiltedAt=now;
+ drag.x=p.x;
+ drag.y=p.y;
+});
 canvas.addEventListener('pointerup',e=>{
  if(!drag){tapCab(e);return;}
  if(drag.pointer!==e.pointerId)return;
  Object.assign(drag,point(e));const d=drag;
- if(!d.moved){drag=null;update();return;}
+ if(!d.moved){drag=null;return;}
  const from=floating(),p=preview();
  if(d.x>=stage.bay.x&&d.x<=stage.bay.x+stage.bay.w&&d.y>=stage.bay.y&&d.y<=stage.bay.y+stage.bay.h&&(!intersectsVan()||!valid(game.level,game.state,d.id,p))){
- if(game.state[d.id]){if(game.set(d.id,null)){activeAttempt.returns++;rotation=d.r;animate(d.id,from,'return');notify('Parcel returned to the tray.');}}else animate(d.id,from,'return');
- }else{const placed=place(d.id,p,from);if(placed&&d.touch&&!reducedMotion&&typeof navigator!=='undefined')navigator.vibrate?.(game.complete?[10,25,15]:8);}
+ if(game.state[d.id]){if(game.set(d.id,null)){trace.push([d.id,null]);activeAttempt.returns++;rotation=d.r;animate(d.id,from,'return');notify('Parcel returned to the tray.');}}else animate(d.id,from,'return');
+ }else{drag=null;const placed=place(d.id,p,from);if(placed&&d.touch&&!reducedMotion&&typeof navigator!=='undefined')navigator.vibrate?.(game.complete?[10,25,15]:8);return;}
  drag=null;update();
 });
 canvas.addEventListener('pointercancel',()=>{drag=null;update();});
 function turn(){
+ if(game.level.upright===selected){notify('Keep the ↑ parcel upright.');return;}
  if(selected<0||game.complete)return;const r=((drag?.r??game.state[selected]?.r??rotation)+1)%4;
  activeAttempt.rotations++;
  if(drag){drag.r=r;rotation=r;notify('Turned 90°. Find a green spot.');}
- else if(game.state[selected]){const p=game.state[selected]!;if(!game.set(selected,{...p,r})){notify('No room to turn here. Use TRAY first.','error');return;}rotation=r;}
+ else if(game.state[selected]){const p=game.state[selected]!;if(!game.set(selected,{...p,r})){notify('No room to turn here. Use TRAY first.','error');return;}trace.push([selected,{...p,r}]);rotation=r;}
  else rotation=r;
  if(guide==='rotate'){guide='done';guideKey='';}sound.play('turn');spin={id:selected,start:performance.now()};update();
 }
-function entrance(){arrivedAt=performance.now();lastRenderedAt=-Infinity;particles=[];rowWaves=[];landingRings=[];sparks=null;loadedPulse=0;departedSound=false;stampPlayed=false;}
+function entrance(){trace=[];runNumber++;arrivedAt=performance.now();lastRenderedAt=-Infinity;particles=[];rowWaves=[];landingRings=[];sparks=null;loadedPulse=0;departedSound=false;stampPlayed=false;}
 $('rotate').onclick=turn;
 function useHint(label='Hint'){
  const before=game.state.map((_,id)=>target(id));
  const hint=help(game);
  if(!hint){notify('No useful hint is available yet. Try Undo or rearrange a parcel.','error');return false;}
- activeAttempt.hints++;
- hintedAttempts[game.index]=true;
+ activeAttempt.hints++;activeAttempt.placements++;
+ if(!special)hintedAttempts[game.index]=true;
  guide='done';guideKey='';selected=hint.placed;rotation=game.state[selected]!.r;animate(selected,before[selected],'snap');update();
  notify(hint.returned?`${label}: made room, returned ${hint.returned} box${hint.returned>1?'es':''}, and placed a parcel. Undo restores your layout.`:`${label}: a parcel is in a good spot.`);
  return true;
 }
 $('hint-button').onclick=()=>{
  drag=null;motion=null;spin=null;
+ if(special?.mode==='Zen'){useHint('Hint');return;}
+ if(special?.mode==='Master')return;
  const freeLimit=freeHintsFor(game.level),rewardUsed=rewardedHintUsed||activeAttempt.hints>freeLimit;
  const hintLimit=freeLimit+(rewardUsed?1:bonusHints);
  if(activeAttempt.hints<hintLimit){useHint();return;}
- if(rewardUsed||(!ads.canReward&&!nativeAds?.canRequestAds)){notify('No hints left for this delivery. Solve the remaining boxes yourself.','error');return;}
+ if(special||rewardUsed||(!ads.canReward&&!nativeAds?.canRequestAds)){notify('No hints left for this delivery. Solve the remaining boxes yourself.','error');return;}
  const grantBonusHint=()=>{
   rewardedHintUsed=true;bonusHints=1;
   useHint('Bonus hint');
@@ -1091,7 +1278,7 @@ $('hint-button').onclick=()=>{
   });
  }else ads.showRewarded(grantBonusHint);
 };
- $('return').onclick=()=>{if(selected>=0&&game.state[selected]){const from=target(selected);if(game.set(selected,null)){activeAttempt.returns++;animate(selected,from,'return');notify('Parcel returned to the tray.');}}drag=null;update();};
+ $('return').onclick=()=>{if(selected>=0&&game.state[selected]){const from=target(selected);if(game.set(selected,null)){trace.push([selected,null]);activeAttempt.returns++;animate(selected,from,'return');notify('Parcel returned to the tray.');}}drag=null;update();};
 $('undo').onclick=()=>{
  drag=null;motion=null;rowWaves=[];landingRings=[];particles=[];sparks=null;
  const hadHistory=game.history.length>0;game.undo();
@@ -1101,6 +1288,7 @@ $('undo').onclick=()=>{
  update();notify('Last move undone.');
 };
 $('restart').onclick=()=>{
+ if(special){if(special.mode==='Weekend cup'&&game.complete)cupStars-=lastRunStars;startSpecial(special.mode,special.step,special.day);return;}
  drag=null;motion=null;spin=null;selected=-1;rotation=0;
  const hadPacking=game.state.some(Boolean);
  const usedHint=hintedAttempts[game.index];
@@ -1129,6 +1317,7 @@ function nextLevel(){
 let adTransitioning=false;
 function continueFromFinish(){
  if(adTransitioning||!deliveryDone)return;
+ if(special){if(moreSpecial())startSpecial(special.mode,special.step+1,special.day);else showHome();return;}
  adTransitioning=true;($('continue') as HTMLButtonElement).disabled=true;
  const continueGame=()=>{adTransitioning=false;nextLevel();};
  const context={firstClear:unlockedLevel!==undefined,allComplete:completed.every(Boolean),completedCount:completed.filter(Boolean).length};
@@ -1168,14 +1357,15 @@ function handleBoardKey(e:KeyboardEvent){
 }
 canvas.addEventListener('keydown',handleBoardKey);
 window.addEventListener('keydown',e=>{
- if(!playing||['finish','help-dialog','levels-dialog','world-map-dialog','album-dialog','achievements-dialog','settings-dialog'].some(id=>($(id) as HTMLDialogElement).open))return;
+ if(!playing||requiredUpdate||['finish','help-dialog','levels-dialog','world-map-dialog','album-dialog','achievements-dialog','settings-dialog'].some(id=>($(id) as HTMLDialogElement).open))return;
  if(e.key.toLowerCase()==='r'&&!e.repeat)turn();
  if(e.key==='Escape'){drag=null;cursor=null;update();}
 });
 function resize(){
+ cachedDrag=null;
  const rect=canvas.getBoundingClientRect();if(rect.width<1||rect.height<1)return;cssWidth=rect.width;
  const next=fitStage(rect.width,rect.height,game.level);const changed=W!==next.w||Math.abs(H-next.h)>.5;stage=next;W=stage.w;H=stage.h;
- if(changed){drag=null;motion=null;}const dpr=Math.min(devicePixelRatio||1,lowEndDevice?1.25:2);
+ if(changed){drag=null;motion=null;}else if(drag)drag.frame=rect;const dpr=Math.min(devicePixelRatio||1,lowEndDevice?1.25:2);
  const pixelsWide=Math.round(rect.width*dpr),pixelsHigh=Math.round(rect.height*dpr);if(canvas.width!==pixelsWide||canvas.height!==pixelsHigh){canvas.width=pixelsWide;canvas.height=pixelsHigh;}ctx.setTransform(pixelsWide/W,0,0,pixelsHigh/H,0,0);
 }
 $('help-button').onclick=()=>openDialog('help-dialog');$('help-close').onclick=()=>closeDialog('help-dialog');
@@ -1186,15 +1376,195 @@ $('show-guide').onclick=()=>{
 $('guide-dismiss').onclick=finishGuide;
 $('route-filter').innerHTML='<option value="">All routes</option>'+routes.map((route,i)=>`<option value="${i}">${route.name}</option>`).join('');
 $('route-filter').addEventListener('change',()=>{
- const value=($('route-filter') as HTMLSelectElement).value;pickerRoute=value===''?-1:Number(value);drawLevelPicker();
+ pickerPage=0;const value=($('route-filter') as HTMLSelectElement).value;pickerRoute=value===''?-1:Number(value);drawLevelPicker();
 });
 $('difficulty-filter').innerHTML='<option value="">All difficulties</option>'+difficultyBands.map(band=>`<option value="${band}">${band}</option>`).join('');
 $('difficulty-filter').addEventListener('change',()=>{
- pickerDifficulty=($('difficulty-filter') as HTMLSelectElement).value;
+ pickerPage=0;pickerDifficulty=($('difficulty-filter') as HTMLSelectElement).value;
  drawLevelPicker();
 });
 $('open-album').onclick=openAlbum;$('album-close').onclick=()=>closeDialog('album-dialog');
 $('open-achievements').onclick=()=>openAchievements($('open-achievements'));
+const depot=$('depot-dialog') as HTMLDialogElement;
+const panel=$('depot-body');
+let previewIndex=0;
+function page(title:string,body:string){
+ $('depot-title').textContent=title;
+ panel.innerHTML=body;
+ if(!depot.open){depot.showModal();depot.scrollTop=0;}
+}
+function garage(i:number){
+ previewIndex=(i+fleet.length)%fleet.length;
+ const t=fleet[previewIndex],locked=t.at>clearCount;
+ page('Truck garage',`<div class="garage-view" style="--tint:${t.floor}">
+ <small>TRUCK ${previewIndex+1} / ${fleet.length} · ${driver.mastery[previewIndex]||0} deliveries</small>
+ <div><button data-browse="-1" aria-label="Previous truck">‹</button>${previewTruck(t)}<button data-browse="1" aria-label="Next truck">›</button></div>
+ <h3>${t.name}</h3><p>${t.cargo}</p>
+ <button class="depot-cta" data-equip="${previewIndex}" ${locked?'disabled':''}>${locked?'Clear level '+t.at+' to unlock':driver.equipped===previewIndex?'Equipped':'Equip truck'}</button>
+ </div><button class="depot-row" data-equip="-1">Auto · newest unlocked truck ${driver.equipped<0?'✓':''}</button>
+ <h3>Paint shop · ${driver.coins} coins</h3><div class="swatches">${badges.map((label,j)=>`<button data-paint="${j}" style="border-top-color:${paints[j]||t.color}" ${!driver.owned.includes(j)&&driver.coins<20?'disabled':''}>${label} ${driver.paint===j?'✓':driver.owned.includes(j)?'':'· 20'}</button>`).join('')}</div>
+ <p>Earn a coin for each new campaign star. Complete 20 deliveries in a truck to master it.</p>`);
+}
+function playReplay(){
+ const run=lastReplay();
+ if(!run)return;
+ let step=0;
+ function paint(){
+  if(!run)return;
+  page('Level '+deliveryNumber(run.level)+' · replay',renderReplay(run,step)+
+   '<p>Move '+step+' of '+run.moves.length+'</p><button class="depot-row" data-action="step">Next move</button><button class="depot-row" data-action="profile">Back to driver</button>');
+ }
+ paint();
+ if(!reducedMotion)replayTimer=setInterval(()=>{
+  if(!depot.open||step>=run.moves.length){clearInterval(replayTimer);return;}
+  step++;paint();
+ },700);
+ panel.onclick=e=>{
+  const task=(e.target as HTMLElement).closest('button')?.dataset.action;
+  if(task==='step'){clearInterval(replayTimer);step=(step+1)%(run.moves.length+1);paint();}
+  if(task==='profile'){clearInterval(replayTimer);panel.onclick=null;profile();}
+ };
+}
+depot.addEventListener('close',()=>{clearInterval(replayTimer);panel.onclick=null;});
+function profile(){
+ page('Driver card',`<div class="garage-view"><strong>${avatars[driver.avatar]} ${names[driver.avatar]}</strong>
+ <p>${clearCount} / 500 deliveries · ${bestStars.reduce((a,b)=>a+b,0)} ★</p>
+ <p>${driver.coins} coins · ${streak()} day streak · ${driver.days.length} daily stamps</p>
+ <p>${driver.mastery.filter(n=>n>=20).length} / 15 trucks mastered</p></div>
+ <h3>Choose your driver</h3><div class="swatches">${avatars.map((v,i)=>`<button data-avatar="${i}" aria-label="${names[i]}" aria-pressed="${driver.avatar===i}">${v}</button>`).join('')}</div>
+ ${lastReplay()?'<button class="depot-row" data-action="replay">Watch last clean delivery →</button>':''}
+ <button class="depot-row" data-action="passport">Cargo collection →</button>
+ <button class="depot-row" data-action="garage">Garage · ${equipped(clearCount).name} →</button>
+ <button class="depot-row" data-action="league">Weekly practice standings →</button>`);
+}
+function challenges(){
+ const today=dayNumber();
+ const stamps=driver.days.filter(day=>weekNumber(day)===weekNumber(today)).length;
+ const cupBest=driver.best['cup-'+weekNumber(today)];
+ const prompts=[driver.days.includes(today)?'Stamped today · replay for a personal best':'One shared puzzle · earn 5 coins','Beat your own time','Plan a route with fewer actions','Relax with unlimited hints','Keep packing shuffled deliveries','Expert boards without hints',weekend(today)?(cupBest?'Week best · '+cupBest+'/15 ★':'Five deliveries in a row'):'Available Saturday and Sunday'];
+ page('Special deliveries',`<div class="league-summary"><b>${streak()} day streak</b><b>${stamps} / 5 stamps</b><p>Play five daily puzzles this week for a 25-coin fifth stamp.</p></div>`+
+ modes.map((m,i)=>`<button class="depot-row" data-mode="${i}" ${i===6&&!weekend(today)?'disabled':''}>${m}<small>${prompts[i]}</small></button>`).join(''));
+}
+$('depot-close').onclick=()=>depot.close();
+$('garage').onclick=()=>garage(fleet.indexOf(equipped(clearCount)));
+$('profile').onclick=profile;
+$('challenges').onclick=challenges;
+panel.addEventListener('click',event=>{
+ const target=(event.target as HTMLElement).closest('button');
+ if(!target||target.disabled)return;
+ const d=target.dataset;
+ if(d.browse)garage(previewIndex+Number(d.browse));
+ if(d.equip){
+  const i=Number(d.equip);
+  if(i===-1||fleet[i]?.at<=clearCount){driver.equipped=i;saveDriver();garage(previewIndex);}
+ }
+ if(d.paint){
+  const j=Number(d.paint);
+  if(!driver.owned.includes(j)){
+   if(driver.coins<20)return;
+   driver.coins-=20;driver.owned.push(j);
+  }
+  driver.paint=j;saveDriver();garage(previewIndex);
+ }
+ if(d.avatar){driver.avatar=Number(d.avatar);saveDriver();profile();}
+ if(d.action==='replay')playReplay();
+ if(d.action==='passport'){
+  page('Cargo collection',fleet.map((t,i)=>`<div class="rank-row"><b>${t.name}</b><span>${clearCount<t.at?'Level '+t.at:t.items+((driver.mastery[i]||0)>=20?' ★':'')}</span></div>`).join('')+'<button class="depot-row" data-action="garage">Go to garage</button>');
+ }
+ if(d.action==='garage')garage(fleet.indexOf(equipped(clearCount)));
+ if(d.action==='league'){depot.close();$('open-league').click();}
+ if(d.mode){depot.close();startSpecial(modes[Number(d.mode)]);}
+});
+function startSpecial(mode:Mode,step=0,day=dayNumber()){
+ if(!special){
+  persist();
+  campaignState={game,activeAttempt,guide,selected,rotation,bonusHints,rewardedHintUsed};
+ }
+ if(mode==='Weekend cup'&&!step)cupStars=0;
+ special={mode,step,day};activeTruck=mode==='Daily'?fleet[day%fleet.length]:equipped(clearCount);
+ game=new Game();
+ game.index=difficultyOrder[specialIndex(mode,day,step,levels.length)];
+ game.restart();activeAttempt=emptyAttempt();guide='done';selected=-1;rotation=0;
+ lastComplete=false;deliveryDone=false;lastRunStars=0;newBest=false;
+ newPostcard=null;newAchievements=[];showNewAchievements();unlockedLevel=undefined;
+ drag=null;motion=null;spin=null;cursor=null;bonusHints=0;rewardedHintUsed=false;
+ closeDialog('finish');
+ playing=true;homeElement.hidden=true;gameElement.hidden=false;
+ void nativeAds?.setHomeVisible(false);
+ update();entrance();runStart=performance.now();requestGameFrame();
+}
+function leaveSpecial(){
+ if(!campaignState)return;
+ ({game,activeAttempt,guide,selected,rotation,bonusHints,rewardedHintUsed}=campaignState);
+ campaignState=null;special=null;cursor=null;lastComplete=game.complete;deliveryDone=game.complete;
+ lastRunStars=0;assessedState='';guideKey='';
+}
+function moreSpecial(){
+ if(!special)return false;
+ return special.mode==='Endless'||special.mode==='Zen'||special.mode==='Weekend cup'&&special.step<4;
+}
+function recordRun(){
+ const stars=starsFor(game.level,activeAttempt);
+ const sprint=special?.mode==='Sprint';
+ const value=sprint?Math.max(1,Math.round((performance.now()-runStart)/100)):actionCount(activeAttempt);
+ const units=(v:number)=>sprint?(v/10).toFixed(1)+'s':v+' moves';
+ const assisted=activeAttempt.hints>0;
+ const key=(special?.mode??'route')+'/'+game.index;
+ const old=assisted?undefined:recordBest(key,value);
+ let result=assisted?'Assisted delivery':units(value)+' · '+(old===undefined?'First record':value<old?'Beat '+units(old):'Best '+units(old));
+ if(special?.mode==='Weekend cup'){
+  cupStars+=stars;
+  result+=' · Cup '+cupStars+'/15 ★';
+  if(special.step===4)driver.best['cup-'+weekNumber(special.day)]=Math.max(cupStars,driver.best['cup-'+weekNumber(special.day)]||0);
+ }
+ let reward=0;
+ if(!special){
+  const clean=!assisted&&!activeAttempt.undos&&!activeAttempt.invalidDrops&&!activeAttempt.restarts&&trace.length<=200&&new Set(trace.map(([id])=>id)).size===game.state.length;
+  if(clean)rememberReplay({level:game.index,moves:trace});
+  if(joined()&&clean){
+   const run=runNumber;
+   queue({level:game.index,moves:trace});
+   void comparison(game.index).then(best=>{
+    if(run===runNumber&&best&&game.complete)$('finish-record').textContent+=' · League best '+best+' placements';
+   }).catch(()=>{});
+  }
+  reward=Math.max(0,stars-bestStars[game.index]);
+  driver.coins+=reward;
+  const index=fleet.indexOf(activeTruck);
+  driver.mastery[index]=(driver.mastery[index]||0)+1;
+  if(driver.mastery[index]===20)result+=' · Truck mastered!';
+  if(!completed[game.index]){
+   clearCount++;
+   const unlock=fleet.find(t=>t.at===clearCount);
+   if(unlock)result+=' · Unlocked '+unlock.name+'!';
+  }
+ }else if(special.mode==='Daily')reward=recordDaily(special.day);
+ if(reward)result+=' · +'+reward+' coin'+(reward===1?'':'s');
+ saveDriver();
+ $('finish-record').hidden=false;$('finish-record').textContent=result;
+}
+const shareScore=$('share-score');
+shareScore.hidden=!nativeApp&&(typeof navigator==='undefined'||!navigator.share);
+shareScore.onclick=async()=>{
+ const message='I earned '+lastRunStars+' stars in Parcel Fit · '+(special?.mode??'Level '+deliveryNumber(game.index))+'. Can you pack the truck? https://play.google.com/store/apps/details?id=com.parcelbox.game';
+ try{if(nativeApp)await NativeBuild.share({message});else await navigator.share({text:message});}catch{/* Sheet dismissed. */}
+};
+const contrast=$('contrast') as HTMLInputElement;
+contrast.checked=driver.contrast;
+contrast.onchange=()=>{driver.contrast=contrast.checked;saveDriver();};
+const language=$('language') as HTMLSelectElement;
+language.selectedIndex=driver.language;
+language.onchange=()=>{driver.language=language.selectedIndex;saveDriver();updateHome();};
+
+if(configured){
+ const online=installOnline($('online-dialog') as HTMLDialogElement);
+ $('online-open').hidden=false;
+ $('online-open').onclick=()=>{leagueDialog.close();online();};
+ window.addEventListener('online',()=>void flush());void flush();
+}
+const leagueDialog=$('league-dialog') as HTMLDialogElement;
+$('open-league').onclick=()=>showLeague(leagueDialog,levels.length);
+$('league-close').onclick=()=>leagueDialog.close();
 const achievementDialog=$('achievements-dialog');
 $('achievements-close').onclick=()=>closeDialog('achievements-dialog');
 achievementDialog.addEventListener('click',event=>{if(event.target===achievementDialog)closeDialog('achievements-dialog');});
@@ -1207,7 +1577,10 @@ $('home-play').onclick=()=>{
 $('home-map').onclick=()=>showWorldMap($('home-map'),homeDestination());
 $('map-close').onclick=()=>closeDialog('world-map-dialog');
 $('map-skip').onclick=()=>worldMap.skipTrip();
-$('map-recenter').onclick=()=>worldMap.focusTruck();
+const section=$('map-section') as HTMLSelectElement;
+section.innerHTML=Array.from({length:Math.ceil(levels.length/25)},(_,i)=>`<option value="${i}">${i*25+1}–${Math.min(levels.length,(i+1)*25)}</option>`).join('');
+section.onchange=()=>showWorldMap($('home-map'),difficultyOrder[Number(section.value)*25],false,true);
+$('map-recenter').onclick=()=>showWorldMap($('home-map'),homeDestination());
 worldMapDialog.addEventListener('click',e=>{if(e.target===worldMapDialog)worldMapDialog.close();});
 worldMapDialog.addEventListener('close',()=>{
  if(worldMapDialog.open)return;

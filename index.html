@@ -18,7 +18,13 @@
       </button>
       <span id="home-level-label" class="title-level">Level 1</span>
     </div>
+    <div class="depot-actions">
+      <button id="garage" aria-haspopup="dialog">Garage</button>
+      <button id="challenges" aria-haspopup="dialog">Daily &amp; modes</button>
+      <button id="profile" aria-haspopup="dialog">Driver</button>
+    </div>
     <nav class="home-menu" aria-label="Parcel Fit menu">
+      <button id="open-league" aria-haspopup="dialog"><span><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M2 20V10h6v10zm6 0V5h8v15zm8 0v-7h6v7z"/></svg></span>Rivals</button>
       <button id="home-map" aria-haspopup="dialog" aria-label="Delivery map"><span><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"> <path d="m3.5 6.5 5.5-2.5 6 2.5 5.5-2.5v13.5L15 20l-6-2.5L3.5 20zM9 4v13.5m6-11v13.5"/> </svg></span>Map</button>
       <button id="home-levels" aria-haspopup="dialog"><span><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"> <rect x="8.5" y="3.5" width="7" height="7" rx="1.25"/> <rect x="4" y="13.5" width="7" height="7" rx="1.25"/> <rect x="13" y="13.5" width="7" height="7" rx="1.25"/> <path d="M12 3.5V6m-4.5 7.5V16m9-2.5V16"/> </svg></span>Levels</button>
       <button id="open-achievements" aria-haspopup="dialog" aria-label="Achievements"><span><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"> <path d="M7.5 4.5h9v5a4.5 4.5 0 0 1-9 0zM7.5 6H4v1a4 4 0 0 0 3.75 4m8.75-5H20v1a4 4 0 0 1-3.75 4M12 14v5.5m-4 0h8"/> </svg></span>Medals</button>
@@ -52,7 +58,7 @@
     <div id="finish-postcard" class="finish-postcard" hidden></div>
     <div id="finish-achievements" class="finish-award" hidden></div>
     <button id="continue" class="game-button next" autofocus>Next delivery →</button>
-    <div class="finish-links"><button id="replay" class="replay">Replay</button><button id="finish-home" class="replay">Home</button></div>
+    <p id="finish-record" hidden></p><div class="finish-links"><button id="share-score" class="replay">Share</button><button id="replay" class="replay">Replay</button><button id="finish-home" class="replay">Home</button></div>
   </div>
 </dialog>
 <dialog id="ad-test-dialog" class="ad-test-dialog" aria-labelledby="ad-test-title" aria-describedby="ad-test-message">
@@ -72,11 +78,12 @@
   <button id="hint-button" class="hint-button"><span aria-hidden="true">✦</span><span id="hint-label">Hint</span></button>
 </div>
 </section>
-<dialog id="help-dialog" class="game-dialog" aria-labelledby="help-title"><button id="help-close" class="dialog-close" aria-label="Close how to play">×</button><h2 id="help-title">How to play</h2><ol class="help-steps"><li><span class="step-illustration">▰ <b>↑</b></span><div><strong>1. Pick a parcel</strong><p>The cardboard boxes in the tray are yours to load. Touch any box.</p></div></li><li><span class="step-illustration">▦</span><div><strong>2. Drag it into the truck</strong><p>Drop on a green outline. You can also tap a box, then tap where its barcode sticker belongs.</p></div></li><li><span class="step-illustration">↻</span><div><strong>3. Turn it to fit</strong><p>Tap Rotate to turn your box. Use Tray to take a loaded box back out.</p></div></li></ol><p class="help-note">Fit every parcel to send the truck on its way. Bolted cargo stays fixed in later deliveries. Pack around it. Stuck? Undo or Hint can help.</p><p class="help-note">Keyboard on the board: 1–6 selects a box, arrow keys move, Enter places, and R rotates. Tap the driver or press H for the horn. Tap the front of the cab or press L for headlights.</p><button id="show-guide" class="game-button next">Show guide</button></dialog>
+<dialog id="help-dialog" class="game-dialog" aria-labelledby="help-title"><button id="help-close" class="dialog-close" aria-label="Close how to play">×</button><h2 id="help-title">How to play</h2><ol class="help-steps"><li><span class="step-illustration">▰ <b>↑</b></span><div><strong>1. Pick a parcel</strong><p>Red × means no room. Move a box or undo. The parcels in the tray are yours to load. Touch any box.</p></div></li><li><span class="step-illustration">▦</span><div><strong>2. Drag it into the truck</strong><p>Drop on a green outline. You can also tap a box, then tap where its barcode sticker belongs.</p></div></li><li><span class="step-illustration">↻</span><div><strong>3. Turn it to fit</strong><p>Tap Rotate to turn your box. Use Tray to take a loaded box back out.</p></div></li></ol><p class="help-note">Fit every parcel to send the truck on its way. Bolted cargo stays fixed in later deliveries. Pack around it. Stuck? Undo or Hint can help.</p><p class="help-note">Keyboard on the board: 1–6 selects a box, arrow keys move, Enter places, and R rotates. Tap the driver or press H for the horn. Tap the front of the cab or press L for headlights.</p><button id="show-guide" class="game-button next">Show guide</button></dialog>
 <dialog id="levels-dialog" class="game-dialog level-picker-dialog" aria-labelledby="levels-title">
   <div class="level-picker-header">
     <button id="levels-close" class="dialog-close" aria-label="Close levels">×</button>
     <h2 id="levels-title">Levels</h2>
+    <div class="pager"><button id="page-back" aria-label="Previous levels">‹</button><span id="page-indicator"></span><button id="page-next" aria-label="Next levels">›</button></div>
     <p id="route-summary" class="route-summary" aria-live="polite"></p>
     <div class="picker-filters">
       <label><span class="sr-only">Difficulty</span><select id="difficulty-filter"><option value="">All difficulties</option></select></label>
@@ -99,9 +106,29 @@
     <button id="map-skip" class="map-skip" type="button" hidden>Skip drive →</button>
     <button id="map-close" class="dialog-close" type="button" aria-label="Close delivery map">×</button>
   </header>
+  <select id="map-section" aria-label="Jump to level range"></select>
   <div id="world-map-sheet" class="world-map-sheet"></div>
 </dialog>
 <dialog id="album-dialog" class="game-dialog album-dialog" aria-labelledby="album-title"><button id="album-close" class="dialog-close" aria-label="Close postcards">×</button><h2 id="album-title">Postcards</h2><p class="help-note">Earn a postcard for each route milestone.</p><div id="next-postcard" class="next-postcard" hidden></div><div id="postcards" class="postcard-grid"></div></dialog>
+<dialog id="depot-dialog" class="game-dialog" aria-labelledby="depot-title">
+  <button id="depot-close" class="dialog-close" aria-label="Close" autofocus>×</button>
+  <h2 id="depot-title"></h2><div id="depot-body"></div>
+</dialog>
+<dialog id="online-dialog" class="game-dialog" aria-labelledby="online-title">
+ <button id="online-close" class="dialog-close" aria-label="Close" autofocus>×</button>
+ <h2 id="online-title">Player league</h2>
+ <p id="online-status" role="status"></p><div id="online-body"></div>
+</dialog>
+<dialog id="league-dialog" class="game-dialog" aria-labelledby="league-title">
+  <button id="league-close" class="dialog-close" aria-label="Close rivals" autofocus>×</button>
+  <h2 id="league-title">Weekly rivals</h2>
+  <div class="league-summary">
+    <strong>Practice league</strong><strong class="league-place"></strong>
+    <p class="league-goal"></p>
+  </div>
+  <p>Race 20 simulated drivers offline. Your best stars per level this week count, including replays. Standings reset Monday.</p>
+  <button class="depot-row" hidden id="online-open">Player league →</button><ol aria-label="Weekly practice standings"></ol>
+</dialog>
 <dialog id="achievements-dialog" class="game-dialog achievements-dialog" aria-labelledby="achievements-title">
   <button id="achievements-close" class="dialog-close" aria-label="Close achievements">×</button>
   <h2 id="achievements-title">Achievements</h2>
@@ -138,16 +165,19 @@
       </label>
     </section>
   </div>
+  <label class="pref"><input id="contrast" type="checkbox"> High contrast parcels</label>
+  <label class="pref">Control labels <select id="language"><option>English</option><option>हिन्दी</option><option>ગુજરાતી</option></select></label>
+  <button class="replay" hidden id="privacy-options">Privacy choices</button>
   <p id="settings-audio-status" class="audio-status" role="status" hidden></p>
 </dialog>
 <dialog id="update-dialog" class="game-dialog update-dialog" aria-labelledby="update-title" aria-describedby="update-message">
   <div class="update-card">
     <span class="update-badge">UPDATE REQUIRED</span>
-    <h2 id="update-title">A newer ParcelBox is ready</h2>
+    <h2 id="update-title">A newer Parcel Fit is ready</h2>
     <p id="update-message">Connect to the internet and update the app to continue.</p>
     <p id="update-version" class="update-version"></p>
     <button id="update-open" class="game-button next" type="button">Update app</button>
-    <button id="update-retry" class="replay" type="button">Check again</button>
+    <button id="update-retry" class="replay" type="button">Check again</button><button class="replay" id="update-exit">Exit</button>
   </div>
 </dialog>
 </main><script type="module" src="/src/main.ts"></script></body></html>

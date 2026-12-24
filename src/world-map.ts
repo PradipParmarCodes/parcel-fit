@@ -36,8 +36,8 @@ function displayMapY(y: number): number {
   return mapHeight - y;
 }
 
-function stopMarkup(stop: WorldStop, ordinal: number, current: number, destination: number): string {
-  const { x, y, side } = mapStops[ordinal];
+function stopMarkup(stop: WorldStop, ordinal: number, current: number, destination: number, base:number): string {
+  const { x, y, side } = mapStops[ordinal-base];
   const selected = ordinal === current;
   const next = ordinal === destination && !selected && !stop.locked;
   const status = stop.locked ? 'locked' : stop.completed ? 'complete' : selected ? 'current' : 'available';
@@ -56,6 +56,7 @@ function stopMarkup(stop: WorldStop, ordinal: number, current: number, destinati
 
 /** Owns map presentation and travel. The game decides which stops are unlocked or playable. */
 export class WorldMap {
+  private base=0;
   private state: WorldMapState | null = null;
   private world: HTMLElement | null = null;
   private truck: HTMLElement | null = null;
@@ -89,7 +90,13 @@ export class WorldMap {
   show(state: WorldMapState): void {
     this.cancelTrip();
     this.state = state;
-    const firstPending = state.stops.findIndex(stop => !stop.completed);
+    // Keep a single sheet in memory, overlapping adjacent sections for travel.
+    const last=Math.max(0,state.stops.length-mapStops.length);
+    this.base=Math.min(last,Math.floor(state.destination/(mapStops.length-1))*(mapStops.length-1));
+    if(state.current<state.destination&&state.current<this.base)this.base=Math.max(0,this.base-1);
+    if(state.current>state.destination&&state.destination===this.base&&this.base>0)this.base--;
+    const visible=state.stops.slice(this.base,this.base+mapStops.length);
+    const firstPending = visible.findIndex(stop => !stop.completed);
     this.travelled = firstPending < 0 ? mapRoadLength : mapStops[firstPending - 1]?.distance ?? 0;
     this.sheet.innerHTML = `<div class="world-map-frame"><div class="world-map" style="--world-size:${mapWidth} / ${mapHeight};--world-min-height:${mapHeight * .82}px">
       <svg class="world-map-terrain" viewBox="0 0 ${mapWidth} ${mapHeight}" preserveAspectRatio="none" aria-hidden="true">
@@ -105,7 +112,7 @@ export class WorldMap {
        </g>
       </svg>
       ${mapRegions.map(({name, labelX, labelY}) => `<span class="world-map-place" style="--map-x:${labelX / mapWidth * 100}%;--map-y:${displayMapY(labelY) / mapHeight * 100}%">${escapeMapText(name)}</span>`).join('')}
-      ${state.stops.slice(0, mapStops.length).map((stop, ordinal) => stopMarkup(stop, ordinal, state.current, state.destination)).join('')}
+      ${visible.map((stop, ordinal) => stopMarkup(stop, ordinal+this.base, state.current, state.destination,this.base)).join('')}
       <span class="world-map-truck" aria-hidden="true">${truckArt}</span>
      </div></div>`;
     this.resizeObserver?.disconnect();
@@ -116,7 +123,7 @@ export class WorldMap {
       this.resizeObserver?.observe(this.world);
       this.resizeObserver?.observe(this.sheet);
     }
-    this.distance = mapStops[state.current]?.distance ?? 0;
+    this.distance = mapStops[Math.min(mapStops.length-1,Math.max(0,state.current-this.base))]?.distance ?? 0;
     this.reverse = false;
     this.focusTruck();
   }
@@ -137,8 +144,10 @@ export class WorldMap {
 
   drive(from: number, to: number): Promise<TripResult> {
     this.cancelTrip();
-    const start = mapStops[from]?.distance;
-    const end = mapStops[to]?.distance;
+    const target=to-this.base;
+    const origin=from-this.base;
+    const start = mapStops[Math.max(0,Math.min(mapStops.length-1,origin))]?.distance;
+    const end = mapStops[target]?.distance;
     if (start === undefined || end === undefined) return Promise.resolve('cancelled');
     const reverse = end < start;
     if (this.reducedMotion || start === end || !this.world) {

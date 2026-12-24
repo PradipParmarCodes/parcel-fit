@@ -136,9 +136,9 @@ async function run(width:number,touch=false,reduced=false,height=width<761?780:8
  const totalLevels=read('levels.length');
  for(let level=0;level<totalLevels;level++){
  if(level===totalLevels-1){
-  element('game-home').click();assert.equal(element('home-level-label').textContent,'Level 85');
+  element('game-home').click();assert.equal(element('home-level-label').textContent,'Level 500');
   element('home-map').click();assertMapFocus(level);
-  assert(mapPadding('top')>0,'Level 85 needs map above the route to center the truck');
+  assert(mapPadding('top')>0,'Level 500 needs map above the route to center the truck');
   mapSheet.scrollTop=mapSheet.scrollHeight;
   element('map-recenter').click();assertTruckCentered();
   element('map-close').click();element('home-play').click();
@@ -216,10 +216,16 @@ async function run(width:number,touch=false,reduced=false,height=width<761?780:8
  assert.match(mapSheet.innerHTML,/data-world-stop="0"[^>]*aria-current="step"/);
  element('map-close').click();
  element('home-levels').click();
- assert.deepEqual([...element('level-list').innerHTML.matchAll(/data-level="(\d+)"/g)].map(match=>Number(match[1])),Array.from(read('difficultyOrder')));
+ const pageContents=()=>{
+  let cards=element('level-list').innerHTML;
+  for(let i=0;i<20&&!element('page-next').disabled;i++){element('page-next').click();cards+=element('level-list').innerHTML;}
+  return cards;
+ };
+ assert.deepEqual([...pageContents().matchAll(/data-level="(\d+)"/g)].map(match=>Number(match[1])),Array.from(read('difficultyOrder')));
  element('difficulty-filter').value='Expert';listeners.get('difficulty-filter:change')!();
- assert(element('level-list').innerHTML.includes('The final beacon'));
- assert(!element('level-list').innerHTML.includes('First-class fit'));
+ const experts=pageContents();
+ assert(experts.includes('The final beacon'));
+ assert(!experts.includes('First-class fit'));
  element('difficulty-filter').value='';listeners.get('difficulty-filter:change')!();
  element('route-filter').value='2';listeners.get('route-filter:change')!();
  assert(element('level-list').innerHTML.includes('Dockside shuffle'));
@@ -271,6 +277,6 @@ async function run(width:number,touch=false,reduced=false,height=width<761?780:8
  pointer('pointerdown',tb.x+(taught.p.x+lastCell[0]+.5)*tb.s,tb.y+(taught.p.y+lastCell[1]+.5)*tb.s);pointer('pointerup',tb.x+(taught.p.x+lastCell[0]+.5)*tb.s,tb.y+(taught.p.y+lastCell[1]+.5)*tb.s);assert(read(`game.state[${taught.id}]!==null`));assert.equal(read('game.state.filter(Boolean).length'),1);
  // A reload restores the final active level and its unfinished packing.
  const lastIndex=read('game.index'),lastState=read('JSON.stringify(game.state)');const reload=vm.createContext({...env});vm.runInContext(result.outputFiles[0].text,reload);assert.equal(vm.runInContext('game.index',reload),lastIndex);assert.equal(vm.runInContext('JSON.stringify(game.state)',reload),lastState);
- console.log(`PASS ${touch?'touch':'mouse'} UI (${width}×${height}${reduced?', reduced motion':''}): home, settings, centered bottom-to-top map travel, resume and recenter, selection, rotation, drag, overlap rejection, tray return, undo, restart, tap-to-place, all eighty-five completions, rightward drive-off, next delivery, blocked-layout hint and undo, guide, help, postcard milestones, replay without lost stamps, autosave, reload and resize`);
+ console.log(`PASS ${touch?'touch':'mouse'} UI (${width}×${height}${reduced?', reduced motion':''}): home, settings, centered bottom-to-top map travel, resume and recenter, selection, rotation, drag, overlap rejection, tray return, undo, restart, tap-to-place, all 500 completions, rightward drive-off, next delivery, blocked-layout hint and undo, guide, help, postcard milestones, replay without lost stamps, autosave, reload and resize`);
 }
 await run(1200);await run(390,true);await run(320,true,false,568);await run(320,true,false,420);await run(844,true,false,390);await run(390,true,true);

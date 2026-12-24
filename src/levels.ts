@@ -1,3 +1,5 @@
+import {campaign} from './campaign';
+import {routes} from './routes';
 export type LevelSpec = {
   name: string;
   rows: string[];
@@ -319,6 +321,11 @@ export const levelSpecs: LevelSpec[] = [
   {"name":"The northern seal","rows":["AAAB#CC","DABBBCC","DDDEECC","DDEEEFF"],"turns":[1,2,3,0,2,1],"description":"Seal the final northern bay by fitting around one offset bolt.","theme":"aurora","chapter":"Aurora Post"},
 ];
 
+for(const [i,[name,rows,turns]] of campaign.entries()){
+ const {name:chapter,theme}=routes[Math.floor(i/20)%routes.length];
+ levelSpecs.push({name,rows,turns,chapter,theme,description:rows.join('').includes('#')?'Work around the locked equipment.':'Plan the longest pieces first.'});
+}
+
 // Published levels keep their save indexes. This list is their play order.
 export const difficultyOrder = [
   0, 30, 32, 35, 34, 33, 36, 31, 38, 50,
@@ -330,4 +337,5 @@ export const difficultyOrder = [
   60, 61, 62, 63, 64, 65, 66, 67, 68, 69,
   70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
   80, 81, 82, 83, 84,
+  ...campaign.map((_,i)=>85+i),
 ] as const;

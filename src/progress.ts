@@ -43,5 +43,21 @@ export function decodeProgress(raw:string|null):Progress|null{
   return {version:saveVersion,index:data.index,state,completed,packings,legacyPostcards,hintedAttempts,hintFreeClears,bestStars,attempts,guide:['drag','rotate','done'].includes(data.guide)?data.guide:'drag'};
  }catch{return null;}
 }
-export function readProgress():Progress|null{try{return decodeProgress(localStorage.getItem(saveKey));}catch{return null;}}
-export function writeProgress(progress:Progress){try{localStorage.setItem(saveKey,JSON.stringify(progress));}catch{/* Playing still works when browser storage is unavailable. */}}
+export function readProgress():Progress|null{
+ try{
+  const raw=localStorage.getItem(saveKey);
+  const result=decodeProgress(raw);
+  if(result&&raw&&JSON.parse(raw).completed?.length<levels.length){
+   try{localStorage.setItem(saveKey+'-pre500',raw);}catch{/* Existing progress still loads. */}
+  }
+  return result;
+ }catch{return null;}
+}
+export function writeProgress(progress:Progress){
+ try{
+  // Omit hundreds of unused layouts and empty counters from synchronous WebView storage.
+  const packings=progress.packings.map(layout=>layout.some(Boolean)?layout:null);
+  const attempts=progress.attempts?.map(stats=>stats&&Object.values(stats).some(Boolean)?stats:null);
+  localStorage.setItem(saveKey,JSON.stringify({...progress,packings,attempts}));
+ }catch{/* Playing still works when browser storage is unavailable. */}
+}

@@ -9,3 +9,5 @@ work/npm-cache/
 .DS_Store
 *.jks
 *.keystore
+
+parcel-league.sqlite*
