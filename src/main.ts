@@ -296,7 +296,12 @@ function parcel(id:number,shape:Cell[],rect:Rect,options:{blocked?:boolean;ghost
  // One continuous silhouette per parcel; shared edges remain joined.
  const path=new Path2D();for(const [px,py]of shape)path.rect(x+px*s+1,y+py*s+1,s-2,s-2);
  for(const [px,py]of shape){if(solid.has(`${px+1},${py}`))path.rect(x+(px+1)*s-2,y+py*s+1,4,s-2);if(solid.has(`${px},${py+1}`))path.rect(x+px*s+1,y+(py+1)*s-2,s-2,4);}
- if(options.ghost){ctx.shadowColor=options.ok?'#a6d47d':'#d7926a';ctx.shadowBlur=reducedMotion?0:lowEndDevice?4:12;ctx.fillStyle=options.ok?'#8de2a9b8':'#ffa693a8';ctx.fill(path);ctx.shadowBlur=0;}
+ const standalone=!driver.contrast&&!options.ghost&&activeTruck.at!==0;
+ if(standalone){
+  if(options.lifted){ctx.fillStyle='#fff7cf38';ctx.fill(path);}
+  equipment(ctx,activeTruck,id,game.level.parcels[id].cells,shape,x,y,s);
+ }
+ else if(options.ghost){ctx.shadowColor=options.ok?'#a6d47d':'#d7926a';ctx.shadowBlur=reducedMotion?0:lowEndDevice?4:12;ctx.fillStyle=options.ok?'#8de2a9b8':'#ffa693a8';ctx.fill(path);ctx.shadowBlur=0;}
  else{
  const depth=Math.max(2,s*.065);
   ctx.shadowColor=options.lifted?'#273b325e':'#5b48393b';
@@ -320,11 +325,10 @@ function parcel(id:number,shape:Cell[],rect:Rect,options:{blocked?:boolean;ghost
    line(fiberX,fiberY,fiberX+s*.045,fiberY+s*.012,i%2?'#fff2d14c':'#71492625');
   }
  }
- if(activeTruck.at||driver.contrast){
-  ctx.fillStyle=driver.contrast?['#ffe75e','#a4ecff','#fac7ff','#96eeae','#ffac76','#cccaff'][id]:[activeTruck.trim,'#eedcb3','#b3d9de','#f3c2b1','#d9d4ae','#ced2ea'][id];
+ if(driver.contrast){
+  ctx.fillStyle=['#ffe75e','#a4ecff','#fac7ff','#96eeae','#ffac76','#cccaff'][id];
   ctx.fill(path);
-  if(!driver.contrast)equipment(ctx,activeTruck,id,shape,x,y,s);
-  else for(const [a,b] of shape)text(String.fromCharCode(65+id),x+(a+.5)*s,y+(b+.66)*s,s*.46,'#202f38','center',true);
+  for(const [a,b] of shape)text(String.fromCharCode(65+id),x+(a+.5)*s,y+(b+.66)*s,s*.46,'#202f38','center',true);
  }else{
  const tape=ctx.createLinearGradient(x,y,x+dim.w*s,y+dim.h*s);
  tape.addColorStop(0,'#fff2c5aa');
@@ -340,7 +344,7 @@ function parcel(id:number,shape:Cell[],rect:Rect,options:{blocked?:boolean;ghost
  // Outline only exposed edges, to make L/T parcels read as a single box.
  if(options.ghost&&!options.ok)ctx.setLineDash([6,4]);
  const outline=options.ghost?(options.ok?'#1c6147':'#9c3b37'):'#795332';
- for(const [px,py]of shape){const tx=x+px*s+1,ty=y+py*s+1;
+ if(!standalone)for(const [px,py]of shape){const tx=x+px*s+1,ty=y+py*s+1;
  if(!solid.has(`${px},${py-1}`)){line(tx,ty,tx+s-2,ty,outline,options.ghost?2.5:1.5);if(!options.ghost)line(tx+2,ty+3,tx+s-4,ty+3,'#f9dba6',2);}
  if(!solid.has(`${px-1},${py}`))line(tx,ty,tx,ty+s-2,outline,options.ghost?2.5:1.5);
  if(!solid.has(`${px+1},${py}`))line(tx+s-2,ty,tx+s-2,ty+s-2,outline,2);
@@ -984,10 +988,18 @@ function homeDestination(){
  return game.complete?firstUnsolved(completed)??difficultyOrder[0]:game.index;
 }
 
+const garageIcon=`<svg aria-hidden="true" viewBox="0 0 64 50"><g stroke="#613518" stroke-width="2.5" stroke-linejoin="round">
+ <path fill="#f7ad48" d="M8 18 32 6 56 18V46H8Z"/><path fill="#e15d32" d="M2 17 32 2 62 17 59 23 32 10 5 23Z"/>
+ <path fill="#483c39" d="M15 23H49V46H15Z"/><path fill="#eee4cd" d="M15 23H49V30H15Z"/>
+ <rect x="21" y="33" width="22" height="13" rx="4" fill="#53a881"/><path stroke="#ffe78d" d="M24 41h4m8 0h4"/></g></svg>`;
+const challengeIcon=`<svg aria-hidden="true" viewBox="0 0 64 50"><g stroke="#64331c" stroke-width="2.5" stroke-linejoin="round">
+ <path fill="#ef6639" d="M15 11 6 41 17 37 21 48 32 23 44 48 48 37 59 41 49 11Z"/>
+ <circle cx="32" cy="21" r="19" fill="#ffa52e"/><circle cx="32" cy="21" r="15" fill="#ffd852" stroke="#fff0a2"/>
+ <path fill="#fff6bb" stroke="#ad5b17" d="M32 8 36 16 45 18 38 24 40 33 32 28 24 33 26 24 19 18 28 16Z"/></g></svg>`;
 function updateHome(){
- const labels=[['Play','Resume','Garage','Daily & modes','Driver','Rotate','Tray','Hint'],['खेलें','जारी रखें','गैरेज','आज की चुनौती','चालक','घुमाएँ','ट्रे','संकेत'],['રમો','ચાલુ રાખો','ગેરેજ','આજનો પડકાર','ડ્રાઇવર','ફેરવો','ટ્રે','સંકેત']][driver.language]??[];
+ const labels=[['Play','Resume','Garage','Challenges','My player','Rotate','Tray','Hint'],['खेलें','जारी रखें','गैरेज','आज की चुनौती','चालक','घुमाएँ','ट्रे','संकेत'],['રમો','ચાલુ રાખો','ગેરેજ','આજનો પડકાર','ડ્રાઇવર','ફેરવો','ટ્રે','સંકેત']][driver.language]??[];
  if(labels.length){
-  ['garage','challenges','profile'].forEach((id,i)=>$(id).textContent=labels[i+2]);
+  ['garage','challenges','profile'].forEach((id,i)=>$(id).innerHTML=[garageIcon,challengeIcon,'<span aria-hidden="true">'+avatars[driver.avatar]+'</span>'][i]+labels[i+2]);
   $('return').textContent=labels[6];$('rotate').innerHTML='<span aria-hidden="true">↻</span>'+labels[5];
  }
  const index=homeDestination();
@@ -1391,19 +1403,30 @@ let previewIndex=0;
 function page(title:string,body:string){
  $('depot-title').textContent=title;
  panel.innerHTML=body;
- if(!depot.open){depot.showModal();depot.scrollTop=0;}
+ if(!depot.open)depot.showModal();
+ depot.scrollTop=0;
 }
-function garage(i:number){
+function meter(value:number,max:number){
+ return `<div class="mile-meter"><i style="width:${Math.min(100,100*value/max)}%"></i></div>`;
+}
+function garage(i:number,painting=false){
  previewIndex=(i+fleet.length)%fleet.length;
- const t=fleet[previewIndex],locked=t.at>clearCount;
- page('Truck garage',`<div class="garage-view" style="--tint:${t.floor}">
- <small>TRUCK ${previewIndex+1} / ${fleet.length} · ${driver.mastery[previewIndex]||0} deliveries</small>
- <div><button data-browse="-1" aria-label="Previous truck">‹</button>${previewTruck(t)}<button data-browse="1" aria-label="Next truck">›</button></div>
- <h3>${t.name}</h3><p>${t.cargo}</p>
- <button class="depot-cta" data-equip="${previewIndex}" ${locked?'disabled':''}>${locked?'Clear level '+t.at+' to unlock':driver.equipped===previewIndex?'Equipped':'Equip truck'}</button>
- </div><button class="depot-row" data-equip="-1">Auto · newest unlocked truck ${driver.equipped<0?'✓':''}</button>
- <h3>Paint shop · ${driver.coins} coins</h3><div class="swatches">${badges.map((label,j)=>`<button data-paint="${j}" style="border-top-color:${paints[j]||t.color}" ${!driver.owned.includes(j)&&driver.coins<20?'disabled':''}>${label} ${driver.paint===j?'✓':driver.owned.includes(j)?'':'· 20'}</button>`).join('')}</div>
- <p>Earn a coin for each new campaign star. Complete 20 deliveries in a truck to master it.</p>`);
+ const t=fleet[previewIndex],locked=t.at>clearCount,active=t===equipped(clearCount);
+ const count=driver.mastery[previewIndex]||0;
+ page(painting?'Paint shop':'Garage',`<section class="showroom">
+ <small>${previewIndex+1} OF ${fleet.length}</small>
+ <strong>${t.name}</strong>
+ <div class="truck-stage"><button data-browse="-1" aria-label="Previous truck">‹</button>${previewTruck(t,paints[driver.paint])}<button data-browse="1" aria-label="Next truck">›</button></div>
+ <b>${t.cargo}</b></section>
+ ${painting?`<div class="coin-line">Fleet colors <b>🪙 ${driver.coins}</b></div>
+ <div class="paint-row">${badges.map((label,j)=>`<button data-paint="${j}" aria-pressed="${driver.paint===j}" style="--paint:${paints[j]||t.color}" ${!driver.owned.includes(j)&&driver.coins<20?'disabled':''}><i></i>${label}<b>${driver.paint===j?'✓':driver.owned.includes(j)?'Owned':'🪙 20'}</b></button>`).join('')}</div>
+ <p>Colors apply to all trucks. Each new level star earns 1 coin.</p>
+ <button class="big-action" data-action="back-garage">Done</button>`:
+ `<div class="mile-label">${locked?'Unlock at level '+t.at:count>=20?'★ Truck mastered':'Truck mastery'}<b>${locked?clearCount+' / '+t.at:count>=20?count+' deliveries':count+' / 20 deliveries'}</b></div>
+ ${locked?meter(clearCount,t.at):meter(count,20)}
+ <button class="big-action" data-equip="${previewIndex}" ${locked||active?'disabled':''}>${locked?'🔒 Clear level '+t.at:active?'✓ In use':'Use this truck'}</button>
+ <div class="garage-options"><button data-action="paint">🎨 Paint</button><button data-action="passport">📦 Cargo</button></div>
+ <button class="auto-pick" role="switch" aria-checked="${driver.equipped<0}" data-equip="${driver.equipped<0?fleet.indexOf(equipped(clearCount)):-1}">Use newest truck automatically<i></i></button>`}`);
 }
 function playReplay(){
  const run=lastReplay();
@@ -1412,7 +1435,7 @@ function playReplay(){
  function paint(){
   if(!run)return;
   page('Level '+deliveryNumber(run.level)+' · replay',renderReplay(run,step)+
-   '<p>Move '+step+' of '+run.moves.length+'</p><button class="depot-row" data-action="step">Next move</button><button class="depot-row" data-action="profile">Back to driver</button>');
+   '<p>Move '+step+' of '+run.moves.length+'</p><button class="depot-row" data-action="step">Next move</button><button class="depot-row" data-action="profile">Back to player</button>');
  }
  paint();
  if(!reducedMotion)replayTimer=setInterval(()=>{
@@ -1427,23 +1450,31 @@ function playReplay(){
 }
 depot.addEventListener('close',()=>{clearInterval(replayTimer);panel.onclick=null;});
 function profile(){
- page('Driver card',`<div class="garage-view"><strong>${avatars[driver.avatar]} ${names[driver.avatar]}</strong>
- <p>${clearCount} / 500 deliveries · ${bestStars.reduce((a,b)=>a+b,0)} ★</p>
- <p>${driver.coins} coins · ${streak()} day streak · ${driver.days.length} daily stamps</p>
- <p>${driver.mastery.filter(n=>n>=20).length} / 15 trucks mastered</p></div>
- <h3>Choose your driver</h3><div class="swatches">${avatars.map((v,i)=>`<button data-avatar="${i}" aria-label="${names[i]}" aria-pressed="${driver.avatar===i}">${v}</button>`).join('')}</div>
- ${lastReplay()?'<button class="depot-row" data-action="replay">Watch last clean delivery →</button>':''}
- <button class="depot-row" data-action="passport">Cargo collection →</button>
- <button class="depot-row" data-action="garage">Garage · ${equipped(clearCount).name} →</button>
- <button class="depot-row" data-action="league">Weekly practice standings →</button>`);
+ const next=fleet.find(t=>t.at>clearCount);
+ page('My player',`<section class="player-banner">
+ <div class="portrait">${avatars[driver.avatar]}</div>
+ <strong>${names[driver.avatar]}</strong>
+ <button data-action="avatars">Change avatar</button></section>
+ <div class="score-strip"><b>📦 ${clearCount}<small>Levels cleared</small></b><b>⭐ ${bestStars.reduce((a,b)=>a+b,0)}<small>Stars</small></b><b>🪙 ${driver.coins}<small>Coins</small></b></div>
+ <button class="next-truck" data-action="next-truck">${previewTruck(next||equipped(clearCount))}<span>${next?'Next truck':'Full fleet unlocked'}<strong>${next?.name||'All trucks'}</strong>${meter(clearCount,next?.at||levels.length)}${clearCount} / ${next?.at||levels.length} levels</span>›</button>
+ <button class="big-action" data-action="records">My records</button>`);
+}
+function records(){
+ page('My records',`<div class="record-list">${[['🔥 Daily streak',streak()+' days'],['📅 Daily stamps',driver.days.length],['🏅 Trucks mastered',driver.mastery.filter(n=>n>=20).length+' / '+fleet.length]].map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')}</div>
+ ${lastReplay()?'<button class="depot-row" data-action="replay">▶ Watch last clean delivery</button>':''}
+ <button class="depot-row" data-action="league">🏆 Weekly practice standings</button>
+ <button class="big-action" data-action="player">Back to player</button>`);
+}
+function avatarPicker(){
+ page('Choose your avatar',`<div class="avatar-grid">${avatars.map((v,i)=>`<button data-avatar="${i}" aria-pressed="${driver.avatar===i}"><span>${v}</span>${names[i]}</button>`).join('')}</div><button class="big-action" data-action="player">Cancel</button>`);
 }
 function challenges(){
  const today=dayNumber();
  const stamps=driver.days.filter(day=>weekNumber(day)===weekNumber(today)).length;
  const cupBest=driver.best['cup-'+weekNumber(today)];
  const prompts=[driver.days.includes(today)?'Stamped today · replay for a personal best':'One shared puzzle · earn 5 coins','Beat your own time','Plan a route with fewer actions','Relax with unlimited hints','Keep packing shuffled deliveries','Expert boards without hints',weekend(today)?(cupBest?'Week best · '+cupBest+'/15 ★':'Five deliveries in a row'):'Available Saturday and Sunday'];
- page('Special deliveries',`<div class="league-summary"><b>${streak()} day streak</b><b>${stamps} / 5 stamps</b><p>Play five daily puzzles this week for a 25-coin fifth stamp.</p></div>`+
- modes.map((m,i)=>`<button class="depot-row" data-mode="${i}" ${i===6&&!weekend(today)?'disabled':''}>${m}<small>${prompts[i]}</small></button>`).join(''));
+ page('Challenges',`<div class="league-summary"><b>${streak()} day streak</b><b>${stamps} / 5 stamps</b><p>Play five daily puzzles this week for a 25-coin fifth stamp.</p></div>`+
+ modes.map((m,i)=>`<button class="depot-row" data-mode="${i}" ${i===6&&!weekend(today)?'disabled':''}><span aria-hidden="true">${["📅","⏱️","🎯","🌱","♾️","🏅","🏆"][i]}</span>${m}<small>${prompts[i]}</small></button>`).join(''));
 }
 $('depot-close').onclick=()=>depot.close();
 $('garage').onclick=()=>garage(fleet.indexOf(equipped(clearCount)));
@@ -1453,7 +1484,16 @@ panel.addEventListener('click',event=>{
  const target=(event.target as HTMLElement).closest('button');
  if(!target||target.disabled)return;
  const d=target.dataset;
- if(d.browse)garage(previewIndex+Number(d.browse));
+ if(d.browse)garage(previewIndex+Number(d.browse),!!panel.querySelector('.paint-row'));
+ if(d.action==='paint')garage(previewIndex,true);
+ if(d.action==='back-garage')garage(previewIndex);
+ if(d.action==='avatars')avatarPicker();
+ if(d.action==='player')profile();
+ if(d.action==='records')records();
+ if(d.action==='next-truck'){
+  const i=fleet.findIndex(t=>t.at>clearCount);
+  garage(i<0?fleet.indexOf(equipped(clearCount)):i);
+ }
  if(d.equip){
   const i=Number(d.equip);
   if(i===-1||fleet[i]?.at<=clearCount){driver.equipped=i;saveDriver();garage(previewIndex);}
@@ -1464,14 +1504,17 @@ panel.addEventListener('click',event=>{
    if(driver.coins<20)return;
    driver.coins-=20;driver.owned.push(j);
   }
-  driver.paint=j;saveDriver();garage(previewIndex);
+  driver.paint=j;saveDriver();garage(previewIndex,true);
  }
- if(d.avatar){driver.avatar=Number(d.avatar);saveDriver();profile();}
+ if(d.avatar){driver.avatar=Number(d.avatar);saveDriver();updateHome();profile();}
  if(d.action==='replay')playReplay();
  if(d.action==='passport'){
-  page('Cargo collection',fleet.map((t,i)=>`<div class="rank-row"><b>${t.name}</b><span>${clearCount<t.at?'Level '+t.at:t.items+((driver.mastery[i]||0)>=20?' ★':'')}</span></div>`).join('')+'<button class="depot-row" data-action="garage">Go to garage</button>');
+  page('Cargo collection',`<div class="truck-grid">${fleet.map((t,i)=>`<button data-truck="${i}">
+   ${previewTruck(t)}${t.name}
+   <small>${clearCount<t.at?'🔒 Level '+t.at:(driver.mastery[i]||0)>=20?'★ Mastered':'✓ Unlocked'}</small>
+   </button>`).join('')}</div><button class="big-action" data-action="back-garage">Back to garage</button>`);
  }
- if(d.action==='garage')garage(fleet.indexOf(equipped(clearCount)));
+ if(d.truck)garage(Number(d.truck));
  if(d.action==='league'){depot.close();$('open-league').click();}
  if(d.mode){depot.close();startSpecial(modes[Number(d.mode)]);}
 });

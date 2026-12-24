@@ -1157,13 +1157,13 @@ canvas:active { cursor: grabbing; }
 
 /* Dispatch desk */
 .depot-actions { display:flex; gap:6px; justify-content:center; flex-wrap:wrap; }
-.depot-actions button,.swatches button,.depot-row,.garage-view button,.pref select {
+.depot-actions button,.swatches button,.depot-row,.pref select {
  color:#275340; font:inherit; font-size:13px; font-weight:750; background:#fffbed;
  border:1px solid #a4b992; border-radius:12px; box-shadow:0 2px #a5b28c; padding:9px 12px;
 }
 .depot-actions button { font-size:clamp(11px,3vw,14px); min-height:40px; }
 .depot-actions button:nth-child(2) { background:#ffdf95; border-color:#cb984c; color:#664421; }
-.depot-actions button:active,.swatches button:active,.depot-row:active,.garage-view button:active { transform:translateY(2px);box-shadow:none; }
+.depot-actions button:active,.swatches button:active,.depot-row:active { transform:translateY(2px);box-shadow:none; }
 .home-screen .title-content { height:auto;min-height:100%; }
 .home-screen .title-artwork { height:clamp(84px,min(26dvh,51vw),234px); }
 @media(max-height:590px){
@@ -1173,19 +1173,10 @@ canvas:active { cursor: grabbing; }
 #depot-dialog { color:#284a38; }
 #depot-body p,#finish-record { font-size:13px; line-height:1.4; margin:8px 0; }
 #depot-body h3 { margin:16px 0 10px; font-size:17px; }
-.garage-view { border:1px solid #395a392a; text-align:center; padding:16px 8px; border-radius:16px; background:linear-gradient(155deg,#fffdf3,var(--tint,#cee7b7)); }
-.garage-view>div { display:grid;grid-template-columns:38px 1fr 38px; align-items:center; margin-top:8px; }
-.garage-view svg { width:100%; }
-.garage-view small { letter-spacing:.06em; font-size:11px; font-weight:800; }
-.garage-view>strong { font-size:23px; }
-.garage-view button { padding:5px; font-size:24px; }
-.garage-view .depot-cta { background:#306349; color:white; font-size:15px; padding:10px 18px; }
 #depot-body button:disabled { opacity:.65;cursor:default; }
 .depot-row { display:block; width:100%; text-align:left; padding:12px 15px; margin:10px 0 3px; font-size:15px; }
 .depot-row small { display:block; margin-top:3px; font-weight:500; }
 .swatches { display:flex; flex-wrap:wrap; gap:7px; }
-.swatches [data-paint] { border-top-width:6px; }
-.swatches [data-avatar] { font-size:24px; }
 .swatches [aria-pressed=true] { background:#c9e7b5; border-color:#32614e; }
 .pref { display:flex;align-items:center;gap:10px;font-weight:bold;font-size:14px;margin:15px 0 0; }
 #finish-record { margin:0; font-weight:bold; color:#386247; }
@@ -1199,3 +1190,82 @@ canvas:active { cursor: grabbing; }
 .replay-board { display:grid;gap:3px;background:#365a4e;padding:7px;border-radius:12px; }
 .replay-board span { display:grid;place-items:center;aspect-ratio:1;color:#263d31;font-weight:800;border-radius:5px; }
 #map-section { position:absolute; z-index:4; bottom:14px; left:14px; padding:10px; border:1px solid #517b58; border-radius:14px; font-weight:700; color:#214937; background:#fff8df; }
+
+/* Parcel Fit's home buttons and delivery depot */
+.depot-actions,.home-menu {width:min(100%,365px);display:grid;gap:7px}
+.depot-actions {grid-template-columns:repeat(3,minmax(0,1fr));margin:5px 0}
+.depot-actions button,.depot-actions button:nth-child(2),#depot-body button,.home-menu button span {
+ border:2px solid #754628;border-radius:16px;background:linear-gradient(#fff9dd,#ffdf93);color:#56331e;
+ box-shadow:inset 0 3px #fff9,0 3px #96562e,0 5px 0 #4830152b;font-weight:900;
+}
+.depot-actions button,.depot-actions button:nth-child(2){display:grid;justify-items:center;align-content:center;gap:3px;min-height:72px;padding:4px 0;font-size:clamp(11px,3.25vw,15px)}
+.depot-actions button:nth-child(2){background:linear-gradient(#fff393,#ffb03e)}
+.depot-actions button span,.depot-actions svg{font-size:33px;line-height:1.15;filter:drop-shadow(0 2px 0 #72432247)}
+.home-menu button span {background:#fffae6;box-shadow:inset 0 3px #fff9,0 3px #765733;border-color:#765733;border-radius:14px}
+.home-menu button:nth-child(1) span{color:#8b4325;background:#ffce73}
+.home-menu button:nth-child(2) span{color:#1c604c;background:#bce7a4}
+.home-menu button:nth-child(3) span{color:#244e73;background:#bde5fa}
+.home-menu button:nth-child(4) span{color:#772e26;background:#ffb59c}
+.home-menu button:nth-child(5) span{color:#623f71;background:#e8d1ff}
+.home-menu button svg{stroke-width:2;fill:#ffffff50}
+.home-menu button{font-weight:900;color:#30452a}
+.home-play,#depot-body .big-action {border:3px solid #194932;background:linear-gradient(#71c553,#399044 65%,#318244);box-shadow:inset 0 3px #c6f686,0 5px #194932,0 8px #193c2428;text-shadow:0 2px #245532;color:#fffde9;border-radius:20px}
+#depot-dialog{border:4px solid #633b27;background:#fff3ce;color:#50311d;padding:0;border-radius:26px;box-shadow:inset 0 0 0 4px #ffce77,0 6px #62391e,0 18px 45px #1a1c2480;max-height:calc(100dvh - 34px);scrollbar-width:thin}
+#depot-dialog::backdrop{background:#162836a6}
+#depot-title {margin:0;position:sticky;top:0;z-index:2;padding:14px 45px;text-align:center;color:#fff5cc;background:linear-gradient(#a35e32,#794022);box-shadow:inset 0 3px #cd8954,0 3px #572e18;text-shadow:0 2px #4b281b;font-size:22px}
+#depot-close{position:sticky;float:right;top:8px;right:8px;z-index:3;margin:8px 8px -46px 0;background:#df5038;color:white;border:2px solid #612d20;border-radius:50%;box-shadow:inset 0 3px #ff9b69,0 2px #582d21;font-weight:bold}
+#depot-body{padding:14px 14px 19px;text-align:center}
+#depot-body .big-action{display:block;width:100%;font-size:18px;padding:10px;margin:13px auto 5px}
+#depot-body .big-action:disabled{opacity:1;background:#44695a;box-shadow:inset 0 2px #86a488,0 3px #194932}
+#depot-body button:active,.depot-actions button:active{transform:translateY(3px);box-shadow:none}
+.showroom,.player-banner{position:relative;isolation:isolate;overflow:hidden;border:3px solid #79492d;border-radius:19px;padding:10px 5px;background:linear-gradient(#71c7e0,#fff7c7 74%,#92ba58 74%);color:#243942}
+.showroom:before,.player-banner:before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse 50% 30% at 0 82%,#83af58 98%,transparent),radial-gradient(ellipse 50% 40% at 100% 85%,#729c4f 98%,transparent),radial-gradient(ellipse 26% 6% at 10% 35%,#fff9 98%,transparent),radial-gradient(ellipse 22% 5% at 95% 23%,#fffc 98%,transparent)}
+.showroom small{font-weight:900;font-size:11px;letter-spacing:1.5px}
+.showroom strong,.player-banner strong{display:block;font-size:24px;letter-spacing:-.6px;font-weight:900;paint-order:stroke fill;-webkit-text-stroke:4px #fff6d8}
+.showroom b{display:inline-block;font-size:13px;background:#344323;color:#fff9cc;padding:5px 10px;border-radius:12px}
+.truck-stage{display:grid;grid-template-columns:40px 1fr 40px;align-items:center;margin:6px 0}
+.truck-stage svg{width:100%;filter:drop-shadow(0 3px #13272730)}
+#depot-body .truck-stage button{font-size:32px;line-height:36px;border-radius:50%;padding:0}
+.mile-label,.coin-line,.record-list div{display:flex;justify-content:space-between;font-weight:bold;margin:14px 1px 6px;font-size:14px}
+.mile-meter{background:#714328;box-shadow:inset 0 3px #452715;border-radius:20px;height:14px;padding:3px;overflow:hidden}
+.mile-meter i{display:block;height:100%;border-radius:20px;background:#79c842;box-shadow:inset 0 2px #bef45d}
+.garage-options,.avatar-grid,.paint-row,.score-strip{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:14px}
+.garage-options button,.avatar-grid button{padding:10px 3px}
+#depot-body .auto-pick{width:100%;display:flex;justify-content:center;gap:9px;align-items:center;font-size:13px;background:none;border:0;box-shadow:none;padding:12px 0 0}
+.auto-pick i{display:block;width:44px;border-radius:16px;background:#967057;padding:3px}
+.auto-pick i:after{content:"";display:block;width:18px;height:18px;border-radius:50%;background:#fff6db}
+.auto-pick[aria-checked=true] i{background:#428441}
+.auto-pick[aria-checked=true] i:after{margin-left:auto}
+.paint-row{grid-template-columns:repeat(3,1fr)}
+.paint-row button{padding:5px 0;font-size:12px}
+.paint-row b{display:block;min-height:17px}
+.paint-row i{display:block;margin:3px auto;width:36px;height:29px;border-radius:9px;background:var(--paint);box-shadow:inset 0 5px #fff5,0 2px #0004}
+#depot-body [aria-pressed=true]{background:#c3ef88;border-color:#316936}
+.portrait,.avatar-grid span{display:grid;place-items:center;background:#fff3bf;border:3px solid #79462a;border-radius:50%;width:82px;height:82px;margin:0 auto 5px;font-size:54px;box-shadow:0 3px #773d21,inset 0 4px #ffc85c}
+.player-banner button{font-size:13px;padding:6px 14px;margin:6px auto}
+.score-strip{grid-template-columns:repeat(3,1fr);gap:0;padding:9px 0;border-block:2px dashed #daa356;font-size:18px}
+.score-strip small{display:block;font-size:12px;margin-top:4px}
+.score-strip b+b{border-left:2px solid #daa356}
+#depot-body .next-truck{display:grid;grid-template-columns:40% 1fr 12px;align-items:center;gap:8px;padding:10px;width:100%;margin:14px auto 18px;font-size:24px}
+.next-truck svg{width:100%}
+.next-truck span{text-align:left;font-size:12px}
+.next-truck strong{display:block;font-size:17px}
+.next-truck .mile-meter{margin:4px 0}
+.avatar-grid{margin-top:0}
+.avatar-grid span{width:47px;height:47px;font-size:30px;border:0}
+#depot-body .depot-row{margin:10px 0;text-align:left}
+.depot-row span{float:left;font-size:26px;margin-right:12px}
+#depot-body .league-summary{background:#275a54;color:#fff6cc}
+#depot-body .rank-row{text-align:left;gap:10px}
+@media(max-height:650px){
+ .depot-actions button,.depot-actions button:nth-child(2){min-height:55px}
+ .depot-actions button span,.depot-actions svg{font-size:24px}
+ .home-screen .title-content{gap:6px}
+}
+.depot-actions svg { height:1.15em;max-width:90%; }
+.truck-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 8px}
+.truck-grid button{font-size:14px;padding:6px}
+.truck-grid svg{display:block;width:100%;max-height:72px}
+.truck-grid small{display:block;margin:4px 0}
+#depot-body .truck-grid button:has(small){background:linear-gradient(#c1e7e6,#fff2c4 72%)}
+#depot-body .truck-grid button:hover{background:#ffdf77}
