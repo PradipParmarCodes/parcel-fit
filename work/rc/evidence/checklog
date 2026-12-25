@@ -1,0 +1,3 @@
+PASS partial coordinate recovery, separate stars and purchases
+PASS invalid drag returned, edge snap from 0.57 cell
+100 full campaign saves median/p95 ms 0.10000000009313226 0.20000000018626451

@@ -1,3 +1,7 @@
+import {snap,tapSpot,failure} from './placement';
+import {readDaily,saveDaily,undoLimit,type Session} from './session';
+import {showLeague,recordDelivery} from './rivals';
+import * as journey from './journey';
 import {animalHead,fur,homeCourier} from './courier';
 import {rememberReplay,lastReplay,renderReplay} from './replay';
 import {configured,joined,queue,comparison,installOnline,flush} from './online';
@@ -22,7 +26,7 @@ import {actionCount,emptyAttempt,starText,starsFor,type AttemptStats,type StarRa
 import {freeHintsFor,shouldOfferRewardedHint} from './hints';
 import {createAds,type AdHost} from './ads';
 import {NativeAds} from './native-ads';
-import {recordDelivery,showLeague} from './rivals';
+
 import {fetchUpdateManifest,requiresUpdate,type UpdateManifest} from './update';
 
 let game=new Game();
@@ -37,7 +41,16 @@ let replayTimer:ReturnType<typeof setInterval>|undefined;
 let trace:Move[]=[];
 let runNumber=0;
 let special:{mode:Mode;step:number;day:number}|null=null;
-let campaignState:{game:Game;activeAttempt:AttemptStats;guide:Guide;selected:number;rotation:number;bonusHints:number;rewardedHintUsed:boolean}|null=null;
+let contract=0,offered=0;
+const dispatchKind=()=>contract?journey.kind(contract):-1;
+function allowed(id:number,p:NonNullable<Placement>){
+ return valid(game.level,game.state,id,p)&&(!contract||!journey.restriction(contract,game,id,p));
+}
+function capColor(){
+ const cap=driver.best.cap||0;
+ return cap&&cap<=Math.floor(clearCount/25)?'hsl('+((cap*137)%360)+' 74% 46%)':activeTruck.color;
+}
+let campaignState:{game:Game;trace:Move[];activeAttempt:AttemptStats;guide:Guide;selected:number;rotation:number;bonusHints:number;rewardedHintUsed:boolean}|null=null;
 const hintedAttempts=restored?.hintedAttempts??levels.map(()=>false);
 const hintFreeClears=restored?.hintFreeClears??levels.map(()=>false);
 const bestStars=restored?.bestStars??levels.map(()=>0);
@@ -60,7 +73,7 @@ let unlockedLevel:number|undefined;
 let landingRings:{id:number;p:Exclude<Placement,null>;start:number}[]=[];
 let cssWidth=600,stage=fitStage(600,720,game.level);
 const canvas=document.querySelector<HTMLCanvasElement>('#board')!;
-const ctx=canvas.getContext('2d')!;
+let ctx=canvas.getContext('2d')!;
 const $=(id:string)=>document.getElementById(id)!;
 const gameElement=document.querySelector<HTMLElement>('.game')!;
 const homeElement=$('home-screen');
@@ -73,7 +86,8 @@ let requiredUpdate:UpdateManifest|null=null;
 const sound=new GameSound();
 let playing=false,gameFrameQueued=false,adOpen=false;
 type AdsPage=Window&AdHost&{adsbygoogle?:unknown[];adConfig?:AdHost['adBreak']};
-if(!nativeApp&&typeof document.createElement==='function'){
+const webAds=!nativeApp&&!/^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/.test(window.location?.hostname??'')&&!/ads=(off|test)/.test(window.location?.search??'');
+if(webAds&&typeof document.createElement==='function'){
  const adPage=window as AdsPage;
  adPage.adsbygoogle=adPage.adsbygoogle??[];
  const enqueue=(config:unknown)=>{adPage.adsbygoogle!.push(config);};
@@ -108,7 +122,7 @@ const homeAdSlot=document.querySelector<HTMLElement>('.home-ad-slot');
 const homeAdContainer=$('container-9dedbeb1a7039a5b63a52d317c3a8904');
 if(nativeApp){
  homeAdSlot?.classList.add('native-ad-hidden');
-}else if(typeof document.createElement==='function'){
+}else if(webAds&&typeof document.createElement==='function'){
  const adsense=document.createElement('script');
  adsense.async=true;
  adsense.src='https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9763002183080872';
@@ -179,7 +193,7 @@ $('privacy-options').onclick=()=>void nativeAds?.privacy().catch(()=>notify('Pri
 updateRetry.onclick=()=>void checkForRequiredUpdate();
 if(nativeApp){
  window.addEventListener('online',()=>void checkForRequiredUpdate());
- void App.addListener('appStateChange',({isActive})=>{if(isActive)void checkForRequiredUpdate();});
+ void App.addListener('appStateChange',({isActive})=>{if(isActive)void checkForRequiredUpdate();else suspend();});
 }
 if(homeAdSlot&&homeAdContainer&&typeof MutationObserver!=='undefined'){
  const hasAd=()=>Array.from(homeAdContainer.querySelectorAll<HTMLElement>('iframe, img, video, a, [role="img"]')).some(node=>{
@@ -203,15 +217,27 @@ const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
 type DeviceNavigator=Navigator&{deviceMemory?:number};
 const deviceNavigator=typeof navigator==='undefined'?null:navigator as DeviceNavigator;
 const deviceMemory=deviceNavigator?.deviceMemory??8;
-const lowEndDevice=!!deviceNavigator&&(
+let lowEndDevice=!!deviceNavigator&&(
  deviceMemory<=2||
  (deviceNavigator.hardwareConcurrency??8)<=2||
  (deviceMemory<=4&&(deviceNavigator.hardwareConcurrency??8)<=4)
 );
-const frameInterval=lowEndDevice?1000/30:0;
+let slowFrames=0;
+function trackDragFrame(delta:number){
+ if(lowEndDevice||delta>120)return;
+ slowFrames=Math.max(0,slowFrames+(delta>26?2:-1));
+ if(slowFrames>=18)lowEndDevice=true;
+}
 let lastRenderedAt=-Infinity;
 let W=stage.w,H=stage.h;
 let selected=-1,rotation=0,lastComplete=game.complete,lastRunStars:StarRating=0,newBest=false;
+const turns=new WeakMap<Placement[],{id:number;r:number}>();
+function restoreSession(data:Session){
+ data.history.forEach((state,i)=>{const turn=data.turns?.[i];if(turn)turns.set(state,turn);});
+ game.history=data.history;
+ ({selected,rotation,bonusHints,rewardedHintUsed,trace}=data);
+}
+if(restored?.session&&game.index===restored.index)restoreSession(restored.session);
 let cursor:Cell|null=null;
 let completedAt=game.complete?performance.now()-3000:0,feedbackUntil=0,arrivedAt=performance.now(),deliveryDone=game.complete;
 let deadEnd=false,assessedState='';
@@ -284,7 +310,12 @@ function drawTutorial(time:number){
 function target(id:number):Rect{const p=game.state[id];if(!p)return tray(id);const b=board();return {x:b.x+p.x*b.s,y:b.y+p.y*b.s,s:b.s};}
 function lift(){return drag?.touch?uiFont(65):17;}
 function floating():Rect{const b=board();return {x:drag!.x-drag!.ox*b.s,y:drag!.y-lift()-drag!.oy*b.s,s:b.s};}
-function preview():Exclude<Placement,null>{const b=board(),f=floating();return {x:Math.round((f.x-b.x)/b.s),y:Math.round((f.y-b.y)/b.s),r:drag!.r};}
+const spots=new Map<string,boolean>();
+function preview():Exclude<Placement,null>{const b=board(),f=floating();return snap((f.x-b.x)/b.s,(f.y-b.y)/b.s,drag!.r,p=>{
+ const key=p.x+','+p.y+','+p.r;
+ if(!spots.has(key))spots.set(key,allowed(drag!.id,p));
+ return spots.get(key)!;
+});}
 function intersectsVan(){if(!drag)return false;const b=board(),f=floating(),size=bounds(cells(drag.id,drag.r));return f.x+size.w*b.s>b.x-12&&f.x<b.x+game.level.w*b.s+12&&f.y+size.h*b.s>b.y-12&&f.y<b.y+game.level.h*b.s+12;}
 function rounded(x:number,y:number,w:number,h:number,r:number,fill:string|CanvasGradient,stroke?:string){ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1.3;ctx.stroke();}}
 function text(str:string,x:number,y:number,size:number,color:string,align:CanvasTextAlign='left',bold=false){ctx.fillStyle=color;ctx.font=`${bold?'600 ':''}${size}px Arial`;ctx.textAlign=align;ctx.fillText(str,x,y);}
@@ -300,7 +331,7 @@ function parcel(id:number,shape:Cell[],rect:Rect,options:{blocked?:boolean;ghost
  const cartons=usesCartons(activeTruck);
  const standalone=!driver.contrast&&!options.ghost&&!cartons;
  if(standalone){
-  if(options.lifted){ctx.fillStyle='#fff7cf38';ctx.fill(path);}
+  if(options.lifted){ctx.shadowColor='#422d203f';ctx.shadowBlur=lowEndDevice?0:6;ctx.shadowOffsetY=3;ctx.fillStyle='#fff7cf38';ctx.fill(path);ctx.shadowOffsetY=0;ctx.shadowBlur=0;}
   equipment(ctx,activeTruck,id,game.level.parcels[id].cells,shape,x,y,s);
  }
  else if(options.ghost){ctx.shadowColor=options.ok?'#a6d47d':'#d7926a';ctx.shadowBlur=reducedMotion?0:lowEndDevice?4:12;ctx.fillStyle=options.ok?'#8de2a9b8':'#ffa693a8';ctx.fill(path);ctx.shadowBlur=0;}
@@ -375,6 +406,16 @@ function parcel(id:number,shape:Cell[],rect:Rect,options:{blocked?:boolean;ghost
   circle(cx,cy,s*.31,game.level.upright===id?'#804019':'#086587','white',1.5);
   text(game.level.upright===id?'↑':'❄',cx,cy+s*.15,s*.45,'white','center',true);
  }
+ if(!options.ghost&&id===0&&[4,7].includes(dispatchKind())&&!game.state[0]){
+  text(dispatchKind()===4?'🔑':'⚡',x+(lx+.5)*s,y+(ly+.72)*s,s*.62,'#793826','center',true);
+ }
+ if(!options.blocked){
+  const shade=options.ok===false?'#a01821':options.ok?'#10643c':'#253938';
+  if(options.lifted&&options.ok!==undefined){ctx.strokeStyle=shade;ctx.lineWidth=3;ctx.stroke(path);}
+  const ax=x+(shape[0][0]+.22)*s,ay=y+(shape[0][1]+.22)*s;
+  circle(ax,ay,s*.185,shade,'white',1);
+  text(options.ghost||options.lifted&&options.ok!==undefined?(options.ok?'✓':'!'):String.fromCharCode(65+id),ax,ay+s*.09,s*.26,'white','center',true);
+ }
  if(options.blocked){
   ctx.fillStyle='#db2129ac';ctx.fill(path);
   ctx.strokeStyle='#9e1924';ctx.lineWidth=2;ctx.stroke(path);
@@ -408,7 +449,7 @@ function routeIndex(){return routes.findIndex(route=>route.name===game.level.cha
 function palette(){
  const route=routes[routeIndex()]??routes[0];
  if(!activeTruck.at&&!driver.paint)return route;
- const color=paints[driver.paint]||activeTruck.color;
+ const color=special?.mode==='Festival'?activeTruck.color:paints[driver.paint]||activeTruck.color;
  return {...route,cab:color,frame:color,door:color,roof:activeTruck.trim};
 }
 function drawFixedCargo(){
@@ -515,14 +556,14 @@ function drawDriver(x:number,y:number,scale:number,time:number){
  ctx.translate(x,y);
  ctx.scale(scale,scale);
  // The courier sits behind the wheel, with a scarf and a small uniform cap.
- rounded(-18,12,35,26,10,activeTruck.color,'#254e48');
+ rounded(-18,12,35,26,10,capColor(),'#254e48');
  rounded(-12,12,24,7,3,'#b4483c');
  polygon([[5,16],[14,18],[10,30],[4,24]],'#b4483c');
  const wave=reducedMotion?0:game.complete?waveLift(time-completedAt-125,920):
   Math.max(waveLift(time-arrivedAt-truckArrivalMs+45,710),waveLift(time-honkedAt,660));
  const blinking=!reducedMotion&&(time+game.index*470)%4800>4670;
  const id=driver.avatar;
- if(id)animalHead(ctx,id,blinking,activeTruck.color,activeTruck.trim,activeTruck.at===100);
+ if(id)animalHead(ctx,id,blinking,capColor(),activeTruck.trim,activeTruck.at===100);
  else{
   polygon([[-19,-5],[-18,-25],[-5,-14],[9,-14],[19,-25],[20,-3]],'#ac542e');
   polygon([[-15,-9],[-15,-19],[-8,-12]],'#f3a173');
@@ -532,7 +573,7 @@ function drawDriver(x:number,y:number,scale:number,time:number){
   ctx.fillStyle='#dc7842';ctx.fill();
   ctx.strokeStyle='#8e472c';ctx.lineWidth=1.4;ctx.stroke();
   polygon([[-19,3],[-10,4],[0,9],[8,5],[20,1],[17,10],[8,16],[-5,15],[-14,12]],'#ffebcc');
-  rounded(-10,-21,22,9,4,activeTruck.color,'#203f38');
+  rounded(-10,-21,22,9,4,capColor(),'#203f38');
   rounded(-8,-14,29,4,2,activeTruck.at?activeTruck.trim:'#2a5047');
   if(activeTruck.at===100){rounded(-16,-23,34,11,5,'#cb392c','#882b22');rounded(-3,-24,8,10,2,'#ffdb63');}
   if(blinking){line(-6,-6,-2,-6,'#352821',1.3);line(6,-5,10,-5,'#352821',1.3);}
@@ -551,6 +592,7 @@ function drawDriver(x:number,y:number,scale:number,time:number){
   rounded(-3.8,-5,7.6,10,3.6,fur[id],'#573426');
   circle(3.1,1.8,1.65,fur[id]);ctx.restore();
  }
+ if(game.complete&&lastRunStars===3)text('★',-25,-12,14,'#ffe67c','center',true);
  ctx.restore();
 }
 let headlightsOn=false;
@@ -640,6 +682,12 @@ function truck(time:number,offset:number,rise:number){
  }
  line(b.x-10,b.y+h+13,b.x+w+10,b.y+h+13,'#f3dca1',2);
  drawFixedCargo();
+ const tile=contract&&journey.barrier(contract,game.level,game.state);
+ if(tile){
+  const tx=b.x+tile[0]*b.s,ty=b.y+tile[1]*b.s;
+  rounded(tx+2,ty+2,b.s-4,b.s-4,4,'#ffcb5b','#963f12');
+  text(dispatchKind()===4?'🔒':'🚧',tx+b.s*.5,ty+b.s*.67,b.s*.51,'#753816','center');
+ }
  for(let x=b.x;x<b.x+w;x+=45)circle(x,b.y-12,2,'#d2e4b9');
  rounded(b.x-20,bottom-1,w+cab+33,14,4,'#346955','#255140');
  const brake=reducedMotion?0:game.complete?sparkleAlpha(time-completedAt-795,300):
@@ -717,24 +765,60 @@ function rememberScene(d:Drag){
  buffer.drawImage(canvas,0,0);
  cachedDrag=d;
 }
+// Reuse the lifted artwork between pointer events. Only the transform and
+// validity badge change while the pointer crosses an unchanged board.
+let spriteKey='',sprite:HTMLCanvasElement|undefined;
+function liftedParcel(d:Drag,shape:Cell[],ok:boolean,time:number){
+ const f=floating(),scale=reducedMotion?1:1+.045*Math.min(1,Math.max(0,time-d.liftAt)/150);
+ const angle=reducedMotion?0:d.tilt*Math.exp(-Math.max(0,time-d.tiltedAt)/70);
+ const key=d.r+':'+ok;
+ if(typeof document.createElement==='function'){
+  const ratio=canvas.width/W,pad=14;
+  if(key!==spriteKey){
+   sprite??=document.createElement('canvas');
+   const size=bounds(shape);
+   sprite.width=Math.ceil((size.w*f.s+pad*2)*ratio);
+   sprite.height=Math.ceil((size.h*f.s+pad*2)*ratio);
+   const brush=sprite.getContext('2d');
+   if(brush){
+    brush.scale(ratio,ratio);
+    const screen=ctx;
+    try{ctx=brush;parcel(d.id,shape,{x:pad,y:pad,s:f.s},{lifted:true,ok});}
+    finally{ctx=screen;}
+    spriteKey=key;
+   }
+  }
+  if(sprite&&spriteKey===key){
+   const w=sprite.width/ratio,h=sprite.height/ratio;
+   ctx.save();ctx.translate(f.x-pad+w/2,f.y-pad+h/2);ctx.rotate(angle);ctx.scale(scale,scale);
+   ctx.drawImage(sprite,-w/2,-h/2,w,h);ctx.restore();return;
+  }
+ }
+ parcel(d.id,shape,f,{lifted:true,ok,scale,angle});
+}
 function drawDrag(d:Drag,time:number){
  const b=board(),shape=cells(d.id,d.r);
  let blocked=noRoom[d.id];
  if(intersectsVan()){
   const p=preview();
   if(!previewCell||p.x!==previewCell.x||p.y!==previewCell.y||p.r!==previewCell.r){
-   previewCell={...p,ok:valid(game.level,game.state,d.id,p)};
+   previewCell={...p,ok:allowed(d.id,p)};
   }
   blocked=!previewCell.ok;
   parcel(d.id,shape,{x:b.x+p.x*b.s,y:b.y+p.y*b.s,s:b.s},{ghost:true,ok:previewCell.ok});
  }
- parcel(d.id,shape,floating(),{lifted:true,selected:true,blocked,
-  scale:reducedMotion?1:1+.06*Math.min(1,Math.max(0,time-d.liftAt)/150),angle:reducedMotion?0:d.tilt*Math.exp(-Math.max(0,time-d.tiltedAt)/70)});
+ liftedParcel(d,shape,!blocked,time);
 }
 function render(time:number){
  if(!playing||adOpen||requiredUpdate)return;
- if(frameInterval&&!drag&&!motion&&!spin&&time-lastRenderedAt<frameInterval-1){requestGameFrame();return;}
+ if(drag?.moved)trackDragFrame(time-lastRenderedAt);
+ if(lowEndDevice&&!drag&&!motion&&!spin&&time-lastRenderedAt<1000/30-1){requestGameFrame();return;}
  lastRenderedAt=time;
+ if(contract&&journey.timed(contract)&&!game.complete){
+  const left=Math.max(0,Math.ceil(60-(time-runStart)/1000));
+  const clock=left?'⏱ '+left+'s':'Finish freely';
+  if($('levelnum').textContent!==clock)$('levelnum').textContent=clock;
+ }
  ctx.clearRect(0,0,W,H);
  if(!feedbackPersistent&&time>feedbackUntil&&feedbackUntil>0){
   $('feedback').classList.remove('show');feedbackUntil=0;
@@ -759,17 +843,26 @@ function render(time:number){
   }
  }
  scenery(time);
+ if(!reducedMotion&&!lowEndDevice&&(special?.mode==='Festival'||Math.floor(deliveryNumber(game.index)/10)%3===1)){
+  ctx.save();ctx.globalAlpha=.5;
+  for(let i=0;i<22;i++){
+   const x=(i*73+time*.014)%W,y=(i*117+time*.045)%roadY();
+   if(game.level.theme==='alpine'||game.level.theme==='aurora')circle(x,y,2,'white');
+   else line(x,y,x+2,y-8,'#ebffff',1.6);
+  }
+  ctx.restore();
+ }
  drawTruckDust(time);
  ctx.save();ctx.translate(offset,0);truck(time,offset,rise);ctx.translate(0,rise);
- if(guidedTarget&&guide==='drag'&&!drag){const q=guidedTarget;parcel(q.id,cells(q.id,q.p.r),{x:b.x+q.p.x*b.s,y:b.y+q.p.y*b.s,s:b.s},{ghost:true,ok:true});}
+ if(!cursor&&!pending&&guidedTarget&&guide==='drag'&&!drag){const q=guidedTarget;parcel(q.id,cells(q.id,q.p.r),{x:b.x+q.p.x*b.s,y:b.y+q.p.y*b.s,s:b.s},{ghost:true,ok:true});}
  game.state.forEach((p,id)=>{if(!p||drag?.id===id&&drag.moved||motion?.id===id)return;const rect=target(id),shape=cells(id,p.r);drawParcel(id,shape,rect,time);if(!game.complete)hits.push({id,...rect,cells:shape});});
  rowWaves=rowWaves.filter(w=>time-w.start<750);
  for(const wave of rowWaves){const t=(time-wave.start)/750;if(t<0)continue;ctx.save();ctx.globalAlpha=reducedMotion?0:(1-t)*.22;rounded(b.x,b.y+wave.row*b.s,l.w*b.s,b.s,2,'#fff3b3');ctx.globalAlpha=reducedMotion?0:(1-t)*.6;line(b.x,b.y+(wave.row+.5)*b.s,b.x+l.w*b.s*Math.min(1,t*2),b.y+(wave.row+.5)*b.s,'#fff5b9',2);ctx.restore();}
  drawLandingRings(time);
- if(cursor&&!game.complete){
+ if(cursor&&!game.complete&&!pending){
   const [x,y]=cursor;
   if(selected>=0){
-   const p=placementAt(x,y),ok=valid(l,game.state,selected,p);
+   const p=keyboardSpot(x,y),ok=allowed(selected,p);
    parcel(selected,cells(selected,p.r),{x:b.x+p.x*b.s,y:b.y+p.y*b.s,s:b.s},{ghost:true,ok});
   }
   ctx.save();ctx.strokeStyle='#fff2ae';ctx.lineWidth=3;ctx.strokeRect(b.x+x*b.s+2,b.y+y*b.s+2,b.s-4,b.s-4);ctx.restore();
@@ -789,7 +882,11 @@ function render(time:number){
  if(game.state[id]){text('✓',cx,slot.y+slot.h*.5+uiFont(6),uiFont(19),'#627c57','center',true);continue;}
  const rect=tray(id),shape=cells(id,id===selected?rotation:0);if(!(drag?.id===id&&drag.moved)&&motion?.id!==id)drawParcel(id,shape,rect,time);if(!game.complete)hits.push({id,...rect,cells:shape});
  }
- drawTutorial(time);
+ if(pending&&!drag){
+  const {id,p}=pending,grid=board(),slot=stage.slots[id];
+  ctx.save();ctx.strokeStyle='#af590a';ctx.lineWidth=4;ctx.strokeRect(slot.x+2,slot.y+2,slot.w-4,slot.h-4);ctx.restore();
+  parcel(id,cells(id,p.r),{x:grid.x+p.x*grid.s,y:grid.y+p.y*grid.s,s:grid.s},{ghost:true,ok:!pending.removed.length});
+ }else drawTutorial(time);
  if(motion&&!(game.state[motion.id]&&motion.kind==='snap'))drawMotion(time);
  if(drag?.moved){
   if(!motion&&!cursor)rememberScene(drag);
@@ -808,7 +905,7 @@ function drawMotion(time:number){
  if(!motion)return;const m=motion,elapsed=time-m.start,pose=landingPose(elapsed,reducedMotion),t=reducedMotion?1:Math.min(1,elapsed/landingDurationMs),ease=m.kind==='snap'?pose.progress:1-Math.pow(1-t,3);
  const r={x:m.from.x+(m.to.x-m.from.x)*ease,y:m.from.y+(m.to.y-m.from.y)*ease-(m.kind==='snap'?pose.lift:0),s:m.from.s+(m.to.s-m.from.s)*ease};
  if(m.kind==='reject'&&!reducedMotion)r.x+=Math.sin(t*5*Math.PI)*7*(1-t);
- parcel(m.id,cells(m.id,m.r),r,{blocked:m.kind==='reject'||noRoom[m.id],scaleX:m.kind==='snap'?pose.scaleX:1,scaleY:m.kind==='snap'?pose.scaleY:1});if(m.kind==='snap'?pose.done:t>=1)motion=null;
+ parcel(m.id,cells(m.id,m.r),r,{blocked:noRoom[m.id],scaleX:m.kind==='snap'?pose.scaleX:1,scaleY:m.kind==='snap'?pose.scaleY:1});if(m.kind==='snap'?pose.done:t>=1)motion=null;
 }
 function drawLandingRings(time:number){
  landingRings=landingRings.filter(r=>time-r.start<600);if(reducedMotion||lowEndDevice)return;
@@ -840,10 +937,40 @@ function drawShutter(time:number){
  line(b.x+1,lip-1,b.x+w-1,lip-1,'#264c3d',Math.min(4,drop));
  if(drop>=9)rounded(midX-17,lip-8,34,5,2,'#e6d9a6','#6f7456');
 }
-function drawParcel(id:number,shape:Cell[],r:Rect,time:number){let angle=0,scale=1;if(spin?.id===id){const t=reducedMotion?1:Math.min(1,(time-spin.start)/220);angle=-(1-t)*Math.PI/2;scale=1+Math.sin(t*Math.PI)*.04;if(t===1)spin=null;}parcel(id,shape,r,{blocked:noRoom[id],selected:id===selected,angle,scale});}
-function notify(message:string,kind:'normal'|'error'|'success'='normal',persistent=false){$('feedback').textContent=message;$('feedback').className=`feedback show ${kind}`;feedbackUntil=performance.now()+2600;feedbackPersistent=persistent;}
+function drawParcel(id:number,shape:Cell[],r:Rect,time:number){
+ if(dispatchKind()===8&&!game.state[id]&&selected!==id){
+  const dim=bounds(shape),s=r.s*.92,x=r.x+(dim.w*r.s-s)/2,y=r.y+(dim.h*r.s-s)/2;
+  rounded(x,y,s,s,6,'#784891','#442550');text('?',x+s*.5,y+s*.72,s*.64,'white','center',true);return;
+ }
+ let angle=0,scale=1;if(spin?.id===id){const t=reducedMotion?1:Math.min(1,(time-spin.start)/220);angle=-(1-t)*Math.PI/2;scale=1+Math.sin(t*Math.PI)*.04;if(t===1)spin=null;}parcel(id,shape,r,{blocked:noRoom[id],selected:id===selected,angle,scale});}
+function local(value:string){
+ if(driver.language!==1)return value;
+ const translated:Record<string,string>={
+ 'Select another tray box, then try Rotate.':'ट्रे से दूसरा डिब्बा चुनें और घुमाएँ।','No room to turn here. Use TRAY first.':'घुमाने की जगह नहीं है। पहले ट्रे में रखें।',
+ 'Bolted cargo stays here. Pack your boxes around it.':'स्थिर सामान के आसपास डिब्बे रखें।','No room in any rotation. Undo or move a box.':'जगह नहीं है। डिब्बा हटाएँ या चाल वापस लें।',
+ 'That fits, but blocks the rest. Try rearranging or ✦ Hint.':'बाकी डिब्बे नहीं आएँगे। संकेत लें।','Fresh truck. Undo restores your packing.':'खाली ट्रक। वापस दबाकर चाल लौटाएँ।',
+ 'Tap any square the box should cover.':'डिब्बे के लिए कोई भी खाना दबाएँ।','Turn a selected box with ↻.':'चुना हुआ डिब्बा ↻ से घुमाएँ।','Stuck? Preview a hint for free.':'संकेत की झलक मुफ़्त देखें।',
+ 'Move the highlighted parcel into the truck.':'चमकते डिब्बे को ट्रक में रखें।','Rotate the parcel to fit.':'डिब्बे को घुमाएँ।',
+ 'Select a box, then tap a space.':'डिब्बा चुनें, फिर खाली जगह दबाएँ।','Outside the truck. Move the whole box inside.':'पूरा डिब्बा ट्रक के अंदर रखें।',
+ 'Space blocked by another box. Try an empty spot.':'यहाँ डिब्बा है। खाली जगह चुनें।','Last move undone.':'पिछली चाल वापस ली।',
+ 'No space for the red parcel. Move a box or undo.':'जगह नहीं है। डिब्बा हटाएँ या चाल वापस लें।',
+ '★★★ Place once each · no hints, errors, undo or reset':'★★★ हर डिब्बा एक बार रखें। संकेत, गलती या रीसेट से बचें।',
+ '↑ stays upright':'↑ सीधा रखें','Match ❄ to the blue tile':'❄ नीले खाने में रखें','Truck packed!':'ट्रक भर गया!',
+ 'Keep the ↑ parcel upright.':'↑ डिब्बा सीधा रखें।','Only the snowflake box goes on the blue tile.':'नीले खाने में केवल ❄ रखें।',
+ 'Parcel returned to the tray.':'डिब्बा ट्रे में वापस रखा।','Hint: a parcel is in a good spot.':'संकेत से डिब्बा रखा।'
+ };
+ return translated[value]??value.replace(/^Try Rotate to turn Box (.).$/,'डिब्बा $1 घुमाएँ।').replace(/^Move (.+) · Try Undo or Hint.$/,'$1 हटाएँ या संकेत लें।').replace('Target highlighted','जगह दिखाई गई').replace('Box ','डिब्बा ');
+}
+function notify(message:string,kind:'normal'|'error'|'success'='normal',persistent=false){$('feedback').textContent=local(message);$('feedback').className=`feedback show ${kind}`;feedbackUntil=performance.now()+2600;feedbackPersistent=persistent;}
 function resetAttempt(){activeAttempt=emptyAttempt();bonusHints=0;rewardedHintUsed=false;attempts[game.index]=structuredClone(activeAttempt);lastRunStars=0;newBest=false;}
-function persist(){if(special)return;packings[game.index]=structuredClone(game.state);attempts[game.index]=structuredClone(activeAttempt);writeProgress({version:saveVersion,index:game.index,state:game.state,completed,guide,packings,legacyPostcards,hintedAttempts,hintFreeClears,bestStars,attempts});}
+function persist(){
+ if(game.history.length>undoLimit)game.history.splice(0,game.history.length-undoLimit);
+ const session={history:game.history,turns:game.history.map(state=>turns.get(state)??null),selected,rotation,bonusHints,rewardedHintUsed,trace:trace.slice(-200)};
+ if(special){
+  if(special.mode==='Daily'&&special.day===dayNumber())saveDaily({...session,day:special.day,index:game.index,state:game.state,attempt:activeAttempt,done:game.complete});
+  return;
+ }
+ packings[game.index]=structuredClone(game.state);attempts[game.index]=structuredClone(activeAttempt);writeProgress({session,version:saveVersion,index:game.index,state:game.state,completed,guide,packings,legacyPostcards,hintedAttempts,hintFreeClears,bestStars,attempts});}
 function finishGuide(){guide='done';guideKey='';update();}
 function openDialog(id:string){drag=null;const dialog=$(id) as HTMLDialogElement;if(!dialog.open)dialog.showModal();}
 function closeDialog(id:string){($(id) as HTMLDialogElement).close();}
@@ -927,7 +1054,7 @@ function renderFinishRating(){
  const best=special?rating:bestStars[game.index]||rating;
  const bestLabel=newBest?' · New best!':best>rating?` · Best ${best}/3`:'';
  const hintLabel=activeAttempt.hints?` · ${activeAttempt.hints} hint${activeAttempt.hints===1?'':'s'}`:'';
- summary.textContent=`${rating}/3 stars · ${actionCount(activeAttempt)} actions${hintLabel}${bestLabel}`;
+ summary.textContent=`${rating}/3 stars · ${actionCount(activeAttempt)} actions${hintLabel}${bestLabel} · ${rating===3?'Clean load':activeAttempt.hints?'Hint used': 'Extra moves or retries'}${special?'':' · 1 coin per new star'}`;
 }
 
 function showNewAchievements(){
@@ -1012,6 +1139,12 @@ function updateHome(){
  const index=homeDestination();
  const packing=packings[index];
  $('home-play-title').textContent=packing.some(Boolean)&&!packing.every(Boolean)?labels[1]:labels[0];
+ const today=readDaily(),next=fleet.find(t=>t.at>clearCount);
+ $('home-summary').textContent='★ '+bestStars.reduce((a,b)=>a+b,0)+' · 🪙 '+driver.coins+' · '+(next?next.name+' '+clearCount+'/'+next.at:'Fleet complete');
+ $('home-daily').textContent='Daily Challenge · '+(today?.done?'Completed ✓':today?'Resume':driver.days.includes(dayNumber())?'Practice':'+5 coins');
+ const hi=driver.language===1;
+ for(const [id,en,hindi] of [['undo','↶ Undo','↶ वापस'],['restart','⟲ Restart','⟲ फिर से'],['apply-hint','Apply Hint','संकेत लगाएँ'],['guide-dismiss','Skip','छोड़ें']])$(id).textContent=hi?hindi:en;
+ $('challenges').classList.toggle('checkin-ready',driver.best.loginDay!==dayNumber());
  $('home-level-label').textContent=`Level ${deliveryNumber(index)}`;
 }
 
@@ -1020,7 +1153,7 @@ function showHome(){
  if(nativeApp&&!driver.review&&clearCount>=7&&!requiredUpdate){
   driver.review=true;saveDriver();void NativeBuild.review().catch(()=>{driver.review=false;saveDriver();});
  }
- dragScene=undefined;cachedDrag=null;playing=false;adOpen=false;adTransitioning=false;drag=null;cursor=null;motion=null;spin=null;
+ sprite=undefined;spriteKey='';dragScene=undefined;cachedDrag=null;playing=false;adOpen=false;adTransitioning=false;drag=null;cursor=null;motion=null;spin=null;
  closeDialog('finish');
  gameElement.hidden=true;
  homeElement.hidden=false;
@@ -1031,25 +1164,26 @@ function showHome(){
 
 function beginGame(index:number,replay=false){
  if(!canPlayLevel(index,completed))return;
- activeTruck=equipped(clearCount);playing=true;adOpen=false;
+ activeTruck=campaignTruck(index);playing=true;adOpen=false;
  gameElement.hidden=false;
  homeElement.hidden=true;
  void nativeAds?.setHomeVisible(false);
  if(index!==game.index||replay&&game.complete)switchLevel(index,replay);
- else{update();entrance();}
+ else{const moves=trace;entrance();trace=moves;update();}
  if(!game.complete)canvas.focus({preventScroll:true});
  requestGameFrame();
 }
 
+function campaignTruck(index:number){return deliveryNumber(index)===5&&clearCount<100?fleet[5]:equipped(clearCount);}
 function switchLevel(index:number,replay=false){
  if(!canPlayLevel(index,completed))return;
  unlockedLevel=undefined;newPostcard=null;cursor=null;persist();
- game.index=index;activeAttempt=structuredClone(attempts[index]??emptyAttempt());bonusHints=0;rewardedHintUsed=false;lastRunStars=0;newBest=false;
+ activeTruck=campaignTruck(index);game.index=index;activeAttempt=structuredClone(attempts[index]??emptyAttempt());bonusHints=0;rewardedHintUsed=false;lastRunStars=0;newBest=false;
  game.state=structuredClone(packings[index]);game.history=[];
  if(replay&&game.complete){game.restart();resetAttempt();hintedAttempts[index]=false;}
  drag=null;motion=null;spin=null;selected=-1;rotation=0;assessedState='';guideKey='';
  newAchievements=[];showNewAchievements();
- lastComplete=game.complete;deliveryDone=game.complete;completedAt=game.complete?performance.now()-3000:0;update();entrance();
+ lastComplete=game.complete;deliveryDone=game.complete;completedAt=game.complete?performance.now()-3000:0;entrance();update();
 }
 
 const worldMapDialog=$('world-map-dialog') as HTMLDialogElement;
@@ -1101,7 +1235,7 @@ async function travelTo(index:number,opener:HTMLElement){
 }
 function update(selectionOnly=false){
  cachedDrag=null;
- if(!selectionOnly)resize();
+ if(!selectionOnly&&!drag)resize();
  const done=game.state.filter(Boolean).length,total=game.state.length,complete=game.complete;
  if(complete&&!lastComplete){
   recordRun();
@@ -1115,7 +1249,7 @@ function update(selectionOnly=false){
   const wasNext=firstUnsolved(completed)===game.index;
   guide='done';
   lastRunStars=starsFor(game.level,activeAttempt);
-  recordDelivery(game.index,lastRunStars);
+
   const previousBest=bestStars[game.index]||0;
   newBest=lastRunStars>previousBest;
   bestStars[game.index]=Math.max(previousBest,lastRunStars);
@@ -1130,10 +1264,12 @@ function update(selectionOnly=false){
  }
  }
  if(!complete&&lastComplete){unlockedLevel=undefined;newPostcard=null;newAchievements=[];showNewAchievements();completedAt=0;deliveryDone=false;feedbackPersistent=false;$('feedback').classList.remove('show');}lastComplete=complete;
- const key=game.index+JSON.stringify(game.state);if(key!==assessedState){assessedState=key;noRoom=blockedTrayPieces(game.level,game.state);
-  deadEnd=!complete&&(noRoom.some(Boolean)||!solve(game.level,game.state));}
+ const key=game.index+JSON.stringify(game.state);if(key!==assessedState){pending=null;spriteKey='';spots.clear();previewCell=null;assessedState=key;noRoom=blockedTrayPieces(game.level,game.state);
+  deadEnd=!complete&&(noRoom.some(Boolean)||!solve(game.level,game.state));
+  recovery=deadEnd&&!contract?planHint()?.removed.join(', ')||'':'';
+ }
  gameElement.classList.toggle('complete',complete);gameElement.classList.toggle('has-selection',selected>=0);
- $('levelnum').textContent=special?(special.mode==='Weekend cup'?'Cup '+(special.step+1)+'/5':special.mode):`Level ${deliveryNumber(game.index)}`;
+ $('levelnum').textContent=contract?'Truck '+((special?.step||0)+1)+'/'+journey.rounds(contract):special?(special.mode==='Festival'?'Festival '+(special.step+1)+'/3':special.mode==='Weekend cup'?'Cup '+(special.step+1)+'/5':special.mode):`Level ${deliveryNumber(game.index)}`;
  $('levelnum').title=game.level.name;
  gameElement.setAttribute('data-route',game.level.theme);
  $('count').textContent=`${done} / ${total} loaded`;
@@ -1141,27 +1277,33 @@ function update(selectionOnly=false){
  if(previousCount!==done){for(const id of ['count','meter']){$(id).classList.remove('pulse');void $(id).offsetWidth;$(id).classList.add('pulse');}previousCount=done;}
  refreshGuide();
  const instruction=$('instruction');
- const firstTurn=game.index===30&&selected===0&&!game.state[0]&&rotation%2===0;
+ const firstTurn=!special&&game.index===30&&selected===0&&!game.state[0]&&rotation%2===0;
  const teaching=guide!=='done'&&!complete&&!deadEnd;
- const rotateGuideMessage=selected>=0?`Try Rotate to turn Box ${String.fromCharCode(65+selected)}.`:'Select a parcel, then try Rotate.';
- const rule=[game.level.upright!==undefined?'↑ stays upright':'',game.level.chilled?'Match ❄ to the blue tile':''].filter(Boolean).join(' · ');
- const message=noRoom.some(Boolean)?'Red parcels need space. Undo or move a box.':deadEnd?'Try Undo or Hint.':!complete&&firstTurn?'Rotate the long parcel.':
+ const rotateGuideMessage=selected>=0&&!game.state[selected]?`Try Rotate to turn Box ${String.fromCharCode(65+selected)}.`:'Select another tray box, then try Rotate.';
+ const rule=contract?journey.instructions[dispatchKind()]:[game.level.upright!==undefined?'↑ stays upright':'',game.level.chilled?'Match ❄ to the blue tile':''].filter(Boolean).join(' · ');
+ const message=contract?(deadEnd?'Try Undo or Restart.':rule):noRoom.some(Boolean)?'Red parcels need space. Undo or move a box.':deadEnd?'Try Undo or Hint.':!complete&&firstTurn?'Rotate the long parcel.':
   teaching?(guide==='rotate'?rotateGuideMessage:
    guidedTarget?'Move the highlighted parcel into the truck.':'Rotate the parcel to fit.'):rule;
- $('message').textContent=message;
- instruction.hidden=!message;
- $('guide-dismiss').hidden=!teaching;
- $('rotate').classList.toggle('teach',!complete&&(firstTurn||teaching&&((guide==='rotate'&&selected>=0)||(!guidedTarget&&selected>=0&&!game.state[selected]))));
+ const n=deliveryNumber(game.index);
+ const tip=['','Drag or tap a box, then tap its spot.','Tap any square the box should cover.','Turn a selected box with ↻.','Stuck? Preview a hint for free.','Fire Truck trial · Fit the equipment.','Tap a loaded box to move it.','Tray returns a selected box.','Undo restores the last layout.','A red × means no space in any rotation.','Finish 10 deliveries for the Mini Van.'][n];
+ const goal=!special&&n<=10&&!done?'★★★ Place once each · no hints, errors, undo or reset':'';
+ const copy=pending?'Box '+String.fromCharCode(65+pending.id)+' · '+(pending.removed.length?'Return '+pending.removed.join(', ')+' first':'Target highlighted'):complete?'Truck packed!':recovery?'Move '+recovery+' · Try Undo or Hint.':message||(!special&&tip)||'Select a box, then tap a space.';
+ $('message').textContent=[local(copy),!pending&&!complete&&rule&&message!==rule?local(rule):'',!pending&&goal?local(goal):''].filter(Boolean).join(' • ');
+ instruction.hidden=false;
+ $('apply-hint').hidden=!pending;
+ $('skip-trip').hidden=!complete||deliveryDone;
+ $('guide-dismiss').hidden=!teaching||!!pending;
+ $('rotate').classList.toggle('teach',!complete&&(firstTurn||teaching&&((guide==='rotate'&&selected>=0&&!game.state[selected])||(!guidedTarget&&selected>=0&&!game.state[selected]))));
  $('selection').textContent=selected<0?'':`Box ${String.fromCharCode(65+selected)}`;
  const freeHints=freeHintsFor(game.level);
  const rewardUsed=rewardedHintUsed||activeAttempt.hints>freeHints;
  const availableBonus=rewardUsed?1:bonusHints;
- const hintsLeft=special?.mode==='Master'?0:special?.mode==='Zen'?Infinity:Math.max(0,freeHints+availableBonus-activeAttempt.hints);
+ const hintsLeft=contract||special?.mode==='Master'?0:special?.mode==='Zen'?Infinity:Math.max(0,freeHints+availableBonus-activeAttempt.hints);
  const canWatchReward=!special&&(ads.canReward||nativeAds?.canRequestAds===true)&&!rewardUsed&&shouldOfferRewardedHint(game.level,activeAttempt);
- $('hint-label').textContent=hintsLeft?(['Hint','संकेत','સંકેત'][driver.language]+' '+(hintsLeft===Infinity?'∞':hintsLeft)):canWatchReward?'Watch ad · +1':'No hints';
+ $('hint-label').textContent=hintsLeft?(['Hint','संकेत','સંકેત'][driver.language]+' '+(hintsLeft===Infinity?'∞':hintsLeft)):canWatchReward?(driver.language===1?'विज्ञापन · +1':'Watch ad · +1'):(driver.language===1?'संकेत खत्म':'No hints');
  const hintButton=$('hint-button') as HTMLButtonElement;
  hintButton.title=special?.mode==='Zen'?'Unlimited hints':hintsLeft?`${hintsLeft} hint${hintsLeft===1?'':'s'} left for this delivery`:canWatchReward?'Watch a short ad for one bonus hint':'No hints left for this delivery';
- hintButton.setAttribute('aria-label',hintButton.title);
+ hintButton.setAttribute('aria-label',driver.language===1?$('hint-label').textContent!:hintButton.title);
  for(const [id,disabled]of [['rotate',selected<0||complete||selected===game.level.upright],['return',selected<0||!game.state[selected]||complete],['hint-button',complete||(hintsLeft===0&&!canWatchReward)],['undo',!game.history.length],['continue',!complete||!deliveryDone]] as const)($(id) as HTMLButtonElement).disabled=disabled;
  if(selectionOnly)return;
  $('finish-postcard').innerHTML=newPostcard===null?'':postcardArt(newPostcard);
@@ -1178,8 +1320,8 @@ function update(selectionOnly=false){
  $('continue').textContent=completed.every(Boolean)?'Keep packing →':'Next delivery →';
  renderFinishRating();
  if(special){
-  $('finish-kicker').textContent=special.mode.toUpperCase();
-  $('finish-title').textContent='Challenge complete!';
+  $('finish-kicker').textContent=contract?journey.title(contract):special.mode.toUpperCase();
+  $('finish-title').textContent=contract&&moreSpecial()?'First truck packed!':'Challenge complete!';
   $('continue').textContent=moreSpecial()?'Next puzzle →':'Back home';
  }
  const finish=$('finish') as HTMLDialogElement;
@@ -1189,6 +1331,7 @@ function update(selectionOnly=false){
 }
 function point(e:PointerEvent){const r=drag?.frame??canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
 function select(id:number){
+ pending=null;spriteKey='';spots.clear();previewCell=null;
  // Let an immediate input bring the loading bay into reach during the opening animation.
  arrivedAt=Math.min(arrivedAt,performance.now()-truckArrivalMs);
  if(selected!==id){rotation=game.state[id]?.r??0;selected=id;}else rotation=game.state[id]?.r??rotation;
@@ -1196,6 +1339,9 @@ function select(id:number){
 }
 function animate(id:number,from:Rect,kind:Motion['kind']){motion={id,from,to:target(id),start:performance.now(),r:game.state[id]?.r??(id===selected?rotation:0),kind};}
 function place(id:number,p:Exclude<Placement,null>,from:Rect){
+ if(pending){pending=null;update(true);}
+ const reason=contract&&journey.restriction(contract,game,id,p);
+ if(reason){activeAttempt.invalidDrops++;persist();notify(reason,'error');animate(id,from,'reject');return false;}
  const before=packedRows();
  if(game.set(id,p)){
  trace.push([id,p]);
@@ -1209,18 +1355,17 @@ function place(id:number,p:Exclude<Placement,null>,from:Rect){
  return true;
  }
  activeAttempt.invalidDrops++;
- sound.play('reject');animate(id,from,'reject');notify('That spot is blocked or outside the truck. Try the green squares.','error');persist();return false;
+ sound.play('reject');animate(id,from,'reject');notify(noRoom[id]?'No room in any rotation. Undo or move a box.':failure(game.level,game.state,id,p),'error');persist();return false;
 }
 function placementAt(x:number,y:number):Exclude<Placement,null>{
  const guidePlacement=guidedTarget?.id===selected?guidedTarget.p:null;
  if(guidePlacement&&cells(selected,guidePlacement.r).some(([dx,dy])=>x===dx+guidePlacement.x&&y===dy+guidePlacement.y))return guidePlacement;
- const [anchorX,anchorY]=cells(selected,rotation)[0];
- return {x:x-anchorX,y:y-anchorY,r:rotation};
+ return tapSpot(cells(selected,rotation),x,y,rotation,p=>allowed(selected,p));
 }
 canvas.addEventListener('blur',()=>{cursor=null;});
 
 canvas.addEventListener('pointerdown',e=>{
- if(drag||game.complete)return;cursor=null;const p=point(e),b=board();if(game.level.blocked.some(([x,y])=>p.x>=b.x+x*b.s&&p.x<b.x+(x+1)*b.s&&p.y>=b.y+y*b.s&&p.y<b.y+(y+1)*b.s)){notify('Bolted cargo stays here. Pack your boxes around it.');return;}
+ if(drag||game.complete||adPending||adOpen)return;cursor=null;const p=point(e),b=board();if(game.level.blocked.some(([x,y])=>p.x>=b.x+x*b.s&&p.x<b.x+(x+1)*b.s&&p.y>=b.y+y*b.s&&p.y<b.y+(y+1)*b.s)){notify('Bolted cargo stays here. Pack your boxes around it.');return;}
  let hit=[...hits].reverse().find(h=>h.cells.some(([x,y])=>p.x>=h.x+x*h.s&&p.x<h.x+(x+1)*h.s&&p.y>=h.y+y*h.s&&p.y<h.y+(y+1)*h.s));
  if(!hit){const id=stage.slots.findIndex(slot=>p.x>=slot.x&&p.x<slot.x+slot.w&&p.y>=slot.y&&p.y<slot.y+slot.h);if(id>=0&&!game.state[id]){const rect=tray(id);hit={id,...rect,cells:cells(id,id===selected?rotation:0)};}}
  if(!hit){
@@ -1252,23 +1397,48 @@ canvas.addEventListener('pointerup',e=>{
  Object.assign(drag,point(e));const d=drag;
  if(!d.moved){drag=null;return;}
  const from=floating(),p=preview();
- if(d.x>=stage.bay.x&&d.x<=stage.bay.x+stage.bay.w&&d.y>=stage.bay.y&&d.y<=stage.bay.y+stage.bay.h&&(!intersectsVan()||!valid(game.level,game.state,d.id,p))){
+ if(d.x>=stage.bay.x&&d.x<=stage.bay.x+stage.bay.w&&d.y>=stage.bay.y&&d.y<=stage.bay.y+stage.bay.h&&!intersectsVan()){
  if(game.state[d.id]){if(game.set(d.id,null)){trace.push([d.id,null]);activeAttempt.returns++;rotation=d.r;animate(d.id,from,'return');notify('Parcel returned to the tray.');}}else animate(d.id,from,'return');
- }else{drag=null;const placed=place(d.id,p,from);if(placed&&d.touch&&!reducedMotion&&typeof navigator!=='undefined')navigator.vibrate?.(game.complete?[10,25,15]:8);return;}
+ }else{drag=null;const placed=place(d.id,p,from);if(placed&&driver.haptics&&d.touch&&!reducedMotion&&typeof navigator!=='undefined')navigator.vibrate?.(game.complete?[10,25,15]:8);return;}
  drag=null;update();
 });
-canvas.addEventListener('pointercancel',()=>{drag=null;update();});
+function cancelPointer(e:PointerEvent){if(drag?.pointer===e.pointerId){drag=null;cachedDrag=null;update(true);}}
+canvas.addEventListener('pointercancel',cancelPointer);
 function turn(){
+ pending=null;previewCell=null;
  if(game.level.upright===selected){notify('Keep the ↑ parcel upright.');return;}
  if(selected<0||game.complete)return;const r=((drag?.r??game.state[selected]?.r??rotation)+1)%4;
  activeAttempt.rotations++;
- if(drag){drag.r=r;rotation=r;notify('Turned 90°. Find a green spot.');}
- else if(game.state[selected]){const p=game.state[selected]!;if(!game.set(selected,{...p,r})){notify('No room to turn here. Use TRAY first.','error');return;}trace.push([selected,{...p,r}]);rotation=r;}
- else rotation=r;
+ if(drag){const h=bounds(cells(drag.id,drag.r)).h;[drag.ox,drag.oy]=[h-drag.oy,drag.ox];drag.r=r;rotation=r;notify('Turned 90°. Find a green spot.');}
+ else if(game.state[selected]){const p=game.state[selected]!;if(!allowed(selected,{...p,r})||!game.set(selected,{...p,r})){notify('No room to turn here. Use TRAY first.','error');return;}trace.push([selected,{...p,r}]);rotation=r;}
+ else {
+  const previous=structuredClone(game.state);
+  turns.set(previous,{id:selected,r:rotation});game.history.push(previous);rotation=r;
+ }
  if(guide==='rotate'){guide='done';guideKey='';}sound.play('turn');spin={id:selected,start:performance.now()};update();
 }
-function entrance(){trace=[];runNumber++;arrivedAt=performance.now();lastRenderedAt=-Infinity;particles=[];rowWaves=[];landingRings=[];sparks=null;loadedPulse=0;departedSound=false;stampPlayed=false;}
+function entrance(){pending=null;$('feedback').classList.remove('show');trace=[];runNumber++;arrivedAt=performance.now();lastRenderedAt=-Infinity;particles=[];rowWaves=[];landingRings=[];sparks=null;loadedPulse=0;departedSound=false;stampPlayed=false;}
 $('rotate').onclick=turn;
+function planHint(){
+ const copy:Game=Object.create(game);
+ copy.state=structuredClone(game.state);copy.history=[];
+ const hint=help(copy);
+ if(!hint)return null;
+ const removed=game.state.flatMap((p,i)=>p&&(!copy.state[i]||i===hint.placed)?[String.fromCharCode(65+i)]:[]);
+ return {id:hint.placed,p:copy.state[hint.placed]!,removed};
+}
+let pending:ReturnType<typeof planHint>=null,recovery='',adPending=false;
+function suggest(){
+ if(game.complete||pending)return;
+ cursor=null;const plan=planHint();
+ if(!plan){notify('Try Undo or Restart.','error');return;}
+ select(plan.id);rotation=plan.p.r;pending=plan;
+ $('feedback').classList.remove('show');update(true);
+}
+$('apply-hint').onclick=()=>{
+ if(!pending||game.complete||drag)return;
+ pending=null;useHint();
+};
 function useHint(label='Hint'){
  const before=game.state.map((_,id)=>target(id));
  const hint=help(game);
@@ -1280,36 +1450,41 @@ function useHint(label='Hint'){
  return true;
 }
 $('hint-button').onclick=()=>{
- drag=null;motion=null;spin=null;
- if(special?.mode==='Zen'){useHint('Hint');return;}
- if(special?.mode==='Master')return;
+ motion=null;spin=null;
+ if(game.complete||adPending||drag||adOpen)return;
+ if(special?.mode==='Zen'){suggest();return;}
+ if(contract||special?.mode==='Master')return;
  const freeLimit=freeHintsFor(game.level),rewardUsed=rewardedHintUsed||activeAttempt.hints>freeLimit;
  const hintLimit=freeLimit+(rewardUsed?1:bonusHints);
- if(activeAttempt.hints<hintLimit){useHint();return;}
+ if(activeAttempt.hints<hintLimit){suggest();return;}
  if(special||rewardUsed||(!ads.canReward&&!nativeAds?.canRequestAds)){notify('No hints left for this delivery. Solve the remaining boxes yourself.','error');return;}
+ const run=runNumber;
  const grantBonusHint=()=>{
+  if(run!==runNumber||rewardedHintUsed||game.complete)return;
   rewardedHintUsed=true;bonusHints=1;
-  useHint('Bonus hint');
+  update();notify('Bonus hint added. Tap Hint to preview.');
  };
  if(nativeAds){
-  void nativeAds.showRewarded().then(earned=>{
+  adPending=true;void nativeAds.showRewarded().then(earned=>{
    if(earned)grantBonusHint();
    else notify('The ad did not finish, so no bonus hint was added.','error');
    update();
-  });
+  }).catch(()=>notify('Ad unavailable. Try later.','error')).finally(()=>{adPending=false;});
  }else ads.showRewarded(grantBonusHint);
 };
  $('return').onclick=()=>{if(selected>=0&&game.state[selected]){const from=target(selected);if(game.set(selected,null)){trace.push([selected,null]);activeAttempt.returns++;animate(selected,from,'return');notify('Parcel returned to the tray.');}}drag=null;update();};
 $('undo').onclick=()=>{
- drag=null;motion=null;rowWaves=[];landingRings=[];particles=[];sparks=null;
- const hadHistory=game.history.length>0;game.undo();
+ pending=null;drag=null;motion=null;rowWaves=[];landingRings=[];particles=[];sparks=null;
+ const hadHistory=game.history.length>0,turn=hadHistory?turns.get(game.history[game.history.length-1]):undefined;
+ game.undo();
+ if(turn){selected=turn.id;rotation=turn.r;}
  if(hadHistory)activeAttempt.undos++;
  if(assistedResets.has(game.state))hintedAttempts[game.index]=true;
  if(selected>=0)rotation=game.state[selected]?.r??rotation;
  update();notify('Last move undone.');
 };
 $('restart').onclick=()=>{
- if(special){if(special.mode==='Weekend cup'&&game.complete)cupStars-=lastRunStars;startSpecial(special.mode,special.step,special.day);return;}
+ if(special){if(special.mode==='Weekend cup'&&game.complete)cupStars-=lastRunStars;startSpecial(special.mode,special.step,special.day,true);return;}
  drag=null;motion=null;spin=null;selected=-1;rotation=0;
  const hadPacking=game.state.some(Boolean);
  const usedHint=hintedAttempts[game.index];
@@ -1327,7 +1502,7 @@ $('restart').onclick=()=>{
   }
   // A restart does not erase hint use from the current attempt.
  }
- cursor=null;update();entrance();notify('Fresh truck. Undo restores your packing.');
+ cursor=null;entrance();update();notify('Fresh truck. Undo restores your packing.');
 };
 function nextLevel(){
  if(!deliveryDone)return;
@@ -1349,6 +1524,10 @@ function continueFromFinish(){
 }
 $('continue').onclick=continueFromFinish;$('replay').onclick=()=>$('restart').click();
 $('game-home').onclick=showHome;$('finish-home').onclick=showHome;
+function keyboardSpot(x:number,y:number){
+ const [dx,dy]=cells(selected,rotation)[0];
+ return {x:x-dx,y:y-dy,r:rotation};
+}
 function handleBoardKey(e:KeyboardEvent){
  const key=e.key.toLowerCase();
  if(!game.complete&&!e.repeat&&(key==='h'||key==='l')){
@@ -1368,7 +1547,9 @@ function handleBoardKey(e:KeyboardEvent){
  }
  if(!cursor)cursor=[0,0];
  if(e.key==='Enter'||e.key===' '){
-  if(selected>=0)place(selected,placementAt(...cursor),target(selected));
+  if(selected>=0){
+   place(selected,keyboardSpot(...cursor),target(selected));
+  }
   else notify('Press a number key to pick a box first.');
   return;
  }
@@ -1383,7 +1564,7 @@ window.addEventListener('keydown',e=>{
  if(e.key==='Escape'){drag=null;cursor=null;update();}
 });
 function resize(){
- cachedDrag=null;
+ spriteKey='';cachedDrag=null;
  const rect=canvas.getBoundingClientRect();if(rect.width<1||rect.height<1)return;cssWidth=rect.width;
  const next=fitStage(rect.width,rect.height,game.level);const changed=W!==next.w||Math.abs(H-next.h)>.5;stage=next;W=stage.w;H=stage.h;
  if(changed){drag=null;motion=null;}else if(drag)drag.frame=rect;const dpr=Math.min(devicePixelRatio||1,lowEndDevice?1.25:2);
@@ -1391,7 +1572,7 @@ function resize(){
 }
 $('help-button').onclick=()=>openDialog('help-dialog');$('help-close').onclick=()=>closeDialog('help-dialog');
 $('show-guide').onclick=()=>{
- closeDialog('help-dialog');beginGame(homeDestination(),true);
+ closeDialog('help-dialog');if(!playing)beginGame(homeDestination());pending=null;$('feedback').classList.remove('show');
  guide='drag';guideKey='';selected=-1;rotation=0;arrivedAt=performance.now()-1000;update();
 };
 $('guide-dismiss').onclick=finishGuide;
@@ -1431,9 +1612,9 @@ function garage(i:number,painting=false){
  <div class="paint-row">${badges.map((label,j)=>`<button data-paint="${j}" aria-pressed="${driver.paint===j}" style="--paint:${paints[j]||t.color}" ${!driver.owned.includes(j)&&driver.coins<20?'disabled':''}><i></i>${label}<b>${driver.paint===j?'✓':driver.owned.includes(j)?'Owned':'🪙 20'}</b></button>`).join('')}</div>
  <p>Colors apply to all trucks. Each new level star earns 1 coin.</p>
  <button class="big-action" data-action="back-garage">Done</button>`:
- `<div class="mile-label">${locked?'Unlock at level '+t.at:count>=20?'★ Truck mastered':'Truck mastery'}<b>${locked?clearCount+' / '+t.at:count>=20?count+' deliveries':count+' / 20 deliveries'}</b></div>
+ `<div class="mile-label">${locked?'Clear '+(t.at-clearCount)+' more to unlock':count>=20?'★ Truck mastered':'Truck mastery'}<b>${locked?clearCount+' / '+t.at:count>=20?count+' deliveries':count+' / 20 deliveries'}</b></div>
  ${locked?meter(clearCount,t.at):meter(count,20)}
- <button class="big-action" data-equip="${previewIndex}" ${locked||active?'disabled':''}>${locked?'🔒 Clear level '+t.at:active?'✓ In use':'Use this truck'}</button>
+ <button class="big-action" data-equip="${previewIndex}" ${locked||active?'disabled':''}>${locked?'🔒 '+t.at+' deliveries needed':active?'✓ In use':'Use this truck'}</button>
  <div class="garage-options"><button data-action="paint">🎨 Paint</button><button data-action="passport">📦 Cargo</button></div>
  <button class="auto-pick" role="switch" aria-checked="${driver.equipped<0}" data-equip="${driver.equipped<0?fleet.indexOf(equipped(clearCount)):-1}">Use newest truck automatically<i></i></button>`}`);
 }
@@ -1444,7 +1625,7 @@ function playReplay(){
  function paint(){
   if(!run)return;
   page('Level '+deliveryNumber(run.level)+' · replay',renderReplay(run,step)+
-   '<p>Move '+step+' of '+run.moves.length+'</p><button class="depot-row" data-action="step">Next move</button><button class="depot-row" data-action="profile">Back to player</button>');
+   '<p>Placement changes · '+step+' of '+run.moves.length+'</p><button data-action="prev" '+(!step?'disabled':'')+'>Previous</button><button data-action="step" '+(step===run.moves.length?'disabled':'')+'>Next</button><button data-action="again">Replay</button><button class="depot-row" data-action="profile">Back to player</button>');
  }
  paint();
  if(!reducedMotion)replayTimer=setInterval(()=>{
@@ -1453,7 +1634,7 @@ function playReplay(){
  },700);
  panel.onclick=e=>{
   const task=(e.target as HTMLElement).closest('button')?.dataset.action;
-  if(task==='step'){clearInterval(replayTimer);step=(step+1)%(run.moves.length+1);paint();}
+  if(task==='step'||task==='prev'||task==='again'){clearInterval(replayTimer);step=task==='again'?0:Math.max(0,Math.min(run.moves.length,step+(task==='step'?1:-1)));paint();}
   if(task==='profile'){clearInterval(replayTimer);panel.onclick=null;profile();}
  };
 }
@@ -1466,24 +1647,53 @@ function profile(){
  <button data-action="avatars">Change avatar</button></section>
  <div class="score-strip"><b>📦 ${clearCount}<small>Levels cleared</small></b><b>⭐ ${bestStars.reduce((a,b)=>a+b,0)}<small>Stars</small></b><b>🪙 ${driver.coins}<small>Coins</small></b></div>
  <button class="next-truck" data-action="next-truck">${previewTruck(next||equipped(clearCount))}<span>${next?'Next truck':'Full fleet unlocked'}<strong>${next?.name||'All trucks'}</strong>${meter(clearCount,next?.at||levels.length)}${clearCount} / ${next?.at||levels.length} levels</span>›</button>
- <button class="big-action" data-action="records">My records</button>`);
+ <button class="depot-row" data-action="company">🏠 My company · Missions</button><button class="big-action" data-action="records">My records</button>`);
 }
 function records(){
  page('My records',`<div class="record-list">${[['🔥 Daily streak',streak()+' days'],['📅 Daily stamps',driver.days.length],['🏅 Trucks mastered',driver.mastery.filter(n=>n>=20).length+' / '+fleet.length]].map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')}</div>
  ${lastReplay()?'<button class="depot-row" data-action="replay">▶ Watch last clean delivery</button>':''}
- <button class="depot-row" data-action="league">🏆 Weekly practice standings</button>
+ ${configured?'<button class="depot-row" data-action="league">🏆 Player leaderboard</button>':''}
  <button class="big-action" data-action="player">Back to player</button>`);
 }
 function avatarPicker(){
  page('Choose your avatar',`<div class="avatar-grid">${avatars.map((v,i)=>`<button data-avatar="${i}" aria-pressed="${driver.avatar===i}"><span>${v}</span>${names[i]}</button>`).join('')}</div><button class="big-action" data-action="player">Cancel</button>`);
 }
+function company(){
+ const tier=journey.hubIndex(clearCount),hub=journey.hubs[tier],next=journey.hubs[tier+1];
+ const day=dayNumber(),b=driver.best,logged=b.loginDay===day;
+ const slot=logged?b.loginSlot:b.loginDay===day-1?(b.loginSlot+1)%7:0;
+ const weekly=Math.min(10,b['weekly/'+weekNumber(day)]||0);
+ page('My delivery company',`<section class="player-banner"><div class="portrait">${hub[1]}</div>
+ <strong>${hub[2]}</strong><b>${clearCount} deliveries · ${driver.coins} coins</b></section>
+ ${next?`<div class="mile-label">Next · ${next[2]} <b>${clearCount}/${next[0]}</b></div>${meter(clearCount,next[0])}`:'<p>All locations unlocked!</p>'}
+ <h3>Daily check-in</h3><div class="calendar">${journey.calendar.map((v,i)=>`<b class="${i===slot?'today':''}">${i+1}<small>${i<slot||logged&&i===slot?'✓':'+'+v}</small></b>`).join('')}</div>
+ <button class="big-action" data-action="checkin" ${logged?'disabled':''}>${logged?'✓ Collected today':'Collect '+journey.calendar[slot]+' coins'}</button>
+ <h3>Daily missions · 5 coins each</h3>
+ ${journey.missionData(day).map(([label,v,target])=>`<div class="mile-label">${label}<b>${v>=target?'✓':v+'/'+target}</b></div>${meter(v,target)}`).join('')}
+ <p>New campaign clears count. Goals reset at midnight UTC.</p>
+ <div class="mile-label">Weekly route · 20 coins <b>${weekly}/10</b></div>${meter(weekly,10)}
+ <button class="depot-row" data-action="dispatch">🚚 Bonus deliveries →</button>
+ <button class="depot-row" data-action="caps">🧢 Driver caps →</button>`);
+}
+function dispatchList(){
+ const ids=journey.contracts(clearCount);
+ page('Bonus deliveries','<p>Optional puzzle runs with no hints. Earn coins on the first win.</p>'+
+ (ids.length?ids.reverse().map(n=>`<button class="depot-row" data-dispatch="${n}">${journey.won(n)?'✓':'🚚'} ${n} · ${journey.title(n)}<small>${journey.instructions[journey.kind(n)]} · ${journey.won(n)?'Replay':journey.prize(n)+' coins'}</small></button>`).join(''):'<p>Clear 10 levels to unlock your first run.</p>')+
+ '<button class="depot-row" data-action="company">My company</button>');
+}
+function caps(){
+ page('Driver caps',`<p>Unlock a new cap every 25 deliveries. Fire helmets take priority.</p><div class="paint-row">${Array.from({length:1+Math.floor(clearCount/25)},(_,i)=>`<button data-cap="${i}" aria-pressed="${(driver.best.cap||0)===i}" style="--paint:${i?'hsl('+((i*137)%360)+' 74% 46%)':'#397953'}"><i></i>${i?'Level '+i*25:'Standard'}</button>`).join('')}</div><button class="big-action" data-action="company">Done</button>`);
+}
+$('bonus-offer').onclick=()=>{if(offered)startSpecial('Dispatch',0,offered);};
 function challenges(){
  const today=dayNumber();
  const stamps=driver.days.filter(day=>weekNumber(day)===weekNumber(today)).length;
  const cupBest=driver.best['cup-'+weekNumber(today)];
- const prompts=[driver.days.includes(today)?'Stamped today · replay for a personal best':'One shared puzzle · earn 5 coins','Beat your own time','Plan a route with fewer actions','Relax with unlimited hints','Keep packing shuffled deliveries','Expert boards without hints',weekend(today)?(cupBest?'Week best · '+cupBest+'/15 ★':'Five deliveries in a row'):'Available Saturday and Sunday'];
- page('Challenges',`<div class="league-summary"><b>${streak()} day streak</b><b>${stamps} / 5 stamps</b><p>Play five daily puzzles this week for a 25-coin fifth stamp.</p></div>`+
- modes.map((m,i)=>`<button class="depot-row" data-mode="${i}" ${i===6&&!weekend(today)?'disabled':''}><span aria-hidden="true">${["📅","⏱️","🎯","🌱","♾️","🏅","🏆"][i]}</span>${m}<small>${prompts[i]}</small></button>`).join(''));
+ const fest=journey.festival(today);
+ const prompts=[driver.days.includes(today)?'Stamped today · replay for a personal best':'One shared puzzle · earn 5 coins','Beat your own time','Plan a route with fewer actions','Relax with unlimited hints','Keep packing shuffled deliveries','Expert boards without hints',weekend(today)?(cupBest?'Week best · '+cupBest+'/15 ★':'Five deliveries in a row'):'Available Saturday and Sunday',fest.name+' · 3 trucks · '+(driver.best[fest.key]?'Completed this month':'30 coins')];
+ page('Challenges',`<button class="depot-row" data-action="company">🏠 My company<small>${driver.best.loginDay===today?'Daily missions':'Collect today’s coins'} · ${journey.hubs[journey.hubIndex(clearCount)][2]}</small></button>
+ <button class="depot-row" data-action="dispatch">🚚 Bonus deliveries<small>${clearCount>=10?'New rules and coin rewards':'Unlock at level 10'}</small></button><div class="league-summary"><b>${streak()} day streak</b><b>${stamps} / 5 stamps</b><p>Play five daily puzzles this week for a 25-coin fifth stamp.</p></div>`+
+ modes.map((m,i)=>`<button class="depot-row" data-mode="${i}" ${i===6&&!weekend(today)?'disabled':''}><span aria-hidden="true">${["📅","⏱️","🎯","🌱","♾️","🏅","🏆",fest.symbol][i]}</span>${m}<small>${prompts[i]}</small></button>`).join(''));
 }
 $('depot-close').onclick=()=>depot.close();
 $('garage').onclick=()=>garage(fleet.indexOf(equipped(clearCount)));
@@ -1493,6 +1703,12 @@ panel.addEventListener('click',event=>{
  const target=(event.target as HTMLElement).closest('button');
  if(!target||target.disabled)return;
  const d=target.dataset;
+ if(d.action==='company')company();
+ if(d.action==='caps')caps();
+ if(d.cap){driver.best.cap=Number(d.cap);saveDriver();caps();}
+ if(d.action==='checkin'){journey.checkIn();updateHome();company();}
+ if(d.action==='dispatch')dispatchList();
+ if(d.dispatch&&journey.contracts(clearCount).includes(Number(d.dispatch))){depot.close();startSpecial('Dispatch',0,Number(d.dispatch));}
  if(d.browse)garage(previewIndex+Number(d.browse),!!panel.querySelector('.paint-row'));
  if(d.action==='paint')garage(previewIndex,true);
  if(d.action==='back-garage')garage(previewIndex);
@@ -1527,15 +1743,27 @@ panel.addEventListener('click',event=>{
  if(d.action==='league'){depot.close();$('open-league').click();}
  if(d.mode){depot.close();startSpecial(modes[Number(d.mode)]);}
 });
-function startSpecial(mode:Mode,step=0,day=dayNumber()){
+function startSpecial(mode:Mode,step=0,day=dayNumber(),restart=false){
+ if(mode==='Daily')day=dayNumber();
+ contract=mode==='Dispatch'?day:0;
+ assessedState='';
  if(!special){
   persist();
-  campaignState={game,activeAttempt,guide,selected,rotation,bonusHints,rewardedHintUsed};
+  campaignState={game,trace,activeAttempt,guide,selected,rotation,bonusHints,rewardedHintUsed};
  }
  if(mode==='Weekend cup'&&!step)cupStars=0;
  special={mode,step,day};activeTruck=mode==='Daily'?fleet[day%fleet.length]:equipped(clearCount);
- game=new Game();
- game.index=difficultyOrder[specialIndex(mode,day,step,levels.length)];
+ if(mode==='Dispatch'){
+  game=journey.bonusGame(contract,step);
+  const unlocked=fleet.filter(t=>t.at<=clearCount);
+  activeTruck=unlocked[(Math.floor(contract/10)+step)%unlocked.length];
+ }else{
+  game=new Game();game.index=difficultyOrder[specialIndex(mode,mode==='Festival'?journey.festival(day).seed:day,step,levels.length)];
+ }
+ if(mode==='Festival'){
+  const {base,color,trim,symbol,name}=journey.festival(day);
+  activeTruck={...fleet[base],name,color,trim,symbol};
+ }
  game.restart();activeAttempt=emptyAttempt();guide='done';selected=-1;rotation=0;
  lastComplete=false;deliveryDone=false;lastRunStars=0;newBest=false;
  newPostcard=null;newAchievements=[];showNewAchievements();unlockedLevel=undefined;
@@ -1543,17 +1771,29 @@ function startSpecial(mode:Mode,step=0,day=dayNumber()){
  closeDialog('finish');
  playing=true;homeElement.hidden=true;gameElement.hidden=false;
  void nativeAds?.setHomeVisible(false);
- update();entrance();runStart=performance.now();requestGameFrame();
+ entrance();
+ const saved=mode==='Daily'?readDaily(day):null;
+ if(saved){
+  activeAttempt=saved.attempt;
+  if(restart)activeAttempt.restarts++;
+  else{
+   game.state=saved.state;restoreSession(saved);
+   lastComplete=deliveryDone=saved.done;
+   if(saved.done){lastRunStars=starsFor(game.level,activeAttempt);$('finish-record').textContent='Daily complete · Replay for practice';}
+  }
+ }
+ update();runStart=performance.now();requestGameFrame();
 }
 function leaveSpecial(){
  if(!campaignState)return;
- ({game,activeAttempt,guide,selected,rotation,bonusHints,rewardedHintUsed}=campaignState);
- campaignState=null;special=null;cursor=null;lastComplete=game.complete;deliveryDone=game.complete;
+ ({game,trace,activeAttempt,guide,selected,rotation,bonusHints,rewardedHintUsed}=campaignState);
+ contract=0;campaignState=null;special=null;cursor=null;lastComplete=game.complete;deliveryDone=game.complete;
  lastRunStars=0;assessedState='';guideKey='';
 }
 function moreSpecial(){
  if(!special)return false;
- return special.mode==='Endless'||special.mode==='Zen'||special.mode==='Weekend cup'&&special.step<4;
+ if(contract)return special.step+1<journey.rounds(contract);
+ return special.mode==='Festival'&&special.step<2||special.mode==='Endless'||special.mode==='Zen'||special.mode==='Weekend cup'&&special.step<4;
 }
 function recordRun(){
  const stars=starsFor(game.level,activeAttempt);
@@ -1561,7 +1801,7 @@ function recordRun(){
  const value=sprint?Math.max(1,Math.round((performance.now()-runStart)/100)):actionCount(activeAttempt);
  const units=(v:number)=>sprint?(v/10).toFixed(1)+'s':v+' moves';
  const assisted=activeAttempt.hints>0;
- const key=(special?.mode??'route')+'/'+game.index;
+ const key=contract?'dispatch/'+contract+'/'+special?.step:(special?.mode??'route')+'/'+game.index;
  const old=assisted?undefined:recordBest(key,value);
  let result=assisted?'Assisted delivery':units(value)+' · '+(old===undefined?'First record':value<old?'Beat '+units(old):'Best '+units(old));
  if(special?.mode==='Weekend cup'){
@@ -1570,8 +1810,16 @@ function recordRun(){
   if(special.step===4)driver.best['cup-'+weekNumber(special.day)]=Math.max(cupStars,driver.best['cup-'+weekNumber(special.day)]||0);
  }
  let reward=0;
+ offered=0;
+ const events:string[]=[];
+ if(contract&&!moreSpecial()&&!journey.won(contract)){
+  driver.best['bonus/'+contract]=1;
+  reward=journey.prize(contract);
+  if(journey.timed(contract)&&performance.now()-runStart<=60000){reward+=5;events.push('Time bonus');}
+  driver.coins+=reward;events.push('Dispatch complete');
+ }
  if(!special){
-  const clean=!assisted&&!activeAttempt.undos&&!activeAttempt.invalidDrops&&!activeAttempt.restarts&&trace.length<=200&&new Set(trace.map(([id])=>id)).size===game.state.length;
+  const clean=!assisted&&!hintedAttempts[game.index]&&!activeAttempt.undos&&!activeAttempt.invalidDrops&&!activeAttempt.restarts&&trace.length<=200&&new Set(trace.map(([id])=>id)).size===game.state.length;
   if(clean)rememberReplay({level:game.index,moves:trace});
   if(joined()&&clean){
    const run=runNumber;
@@ -1583,14 +1831,30 @@ function recordRun(){
   reward=Math.max(0,stars-bestStars[game.index]);
   driver.coins+=reward;
   const index=fleet.indexOf(activeTruck);
-  driver.mastery[index]=(driver.mastery[index]||0)+1;
+  recordDelivery(game.index,stars);
+  if(clearCount>=activeTruck.at)driver.mastery[index]=(driver.mastery[index]||0)+1;
   if(driver.mastery[index]===20)result+=' · Truck mastered!';
   if(!completed[game.index]){
    clearCount++;
+   const earned=journey.deliveryRewards(clearCount,stars);
+   reward+=earned.coins;events.push(...earned.events);
+   if(journey.contracts(clearCount).includes(clearCount))offered=clearCount;
    const unlock=fleet.find(t=>t.at===clearCount);
    if(unlock)result+=' · Unlocked '+unlock.name+'!';
   }
  }else if(special.mode==='Daily')reward=recordDaily(special.day);
+ else if(special.mode==='Festival'&&!moreSpecial()){
+  const fest=journey.festival(special.day);
+  if(!driver.best[fest.key]){driver.best[fest.key]=1;reward=30;driver.coins+=reward;events.push(fest.name+' complete');}
+ }else if(special.mode==='Weekend cup'&&!moreSpecial()){
+  const key='cup-prize/'+weekNumber(special.day);
+  if(!driver.best[key]){driver.best[key]=1;reward=15;driver.coins+=reward;events.push('Weekend cup reward');}
+ }
+ $('reward-event').classList.toggle('has-chest',events.some(label=>label.includes('chest')));
+ $('reward-event').hidden=!events.length;
+ $('reward-event').textContent=events.join(' · ');
+ $('bonus-offer').hidden=!offered;
+ if(offered)$('bonus-offer').textContent='Play bonus · '+journey.title(offered)+' →';
  if(reward)result+=' · +'+reward+' coin'+(reward===1?'':'s');
  saveDriver();
  $('finish-record').hidden=false;$('finish-record').textContent=result;
@@ -1604,19 +1868,22 @@ shareScore.onclick=async()=>{
 const contrast=$('contrast') as HTMLInputElement;
 contrast.checked=driver.contrast;
 contrast.onchange=()=>{driver.contrast=contrast.checked;saveDriver();};
+$('skip-trip').onclick=()=>{if(game.complete){deliveryDone=true;update();}};
+$('home-daily').onclick=()=>startSpecial('Daily');
+$('offline-rivals').onclick=()=>showLeague($('league-dialog') as HTMLDialogElement,levels.length);
+const haptics=$('haptics') as HTMLInputElement;
+haptics.checked=driver.haptics;
+haptics.onchange=()=>{driver.haptics=haptics.checked;saveDriver();};
 const language=$('language') as HTMLSelectElement;
 language.selectedIndex=driver.language;
-language.onchange=()=>{driver.language=language.selectedIndex;saveDriver();updateHome();};
+language.onchange=()=>{driver.language=language.selectedIndex;saveDriver();updateHome();update(true);};
 
+$('open-league').hidden=false;
+if(!configured)$('open-league').onclick=()=>$('offline-rivals').click();
 if(configured){
- const online=installOnline($('online-dialog') as HTMLDialogElement);
- $('online-open').hidden=false;
- $('online-open').onclick=()=>{leagueDialog.close();online();};
+ $('open-league').onclick=installOnline($('online-dialog') as HTMLDialogElement);
  window.addEventListener('online',()=>void flush());void flush();
 }
-const leagueDialog=$('league-dialog') as HTMLDialogElement;
-$('open-league').onclick=()=>showLeague(leagueDialog,levels.length);
-$('league-close').onclick=()=>leagueDialog.close();
 const achievementDialog=$('achievements-dialog');
 $('achievements-close').onclick=()=>closeDialog('achievements-dialog');
 achievementDialog.addEventListener('click',event=>{if(event.target===achievementDialog)closeDialog('achievements-dialog');});
@@ -1659,7 +1926,22 @@ for(const [id,opener] of [['help-dialog','help-button'],['levels-dialog','home-l
  $(id).addEventListener('close',()=>$(opener).focus());
 }
 $('finish').addEventListener('cancel',event=>event.preventDefault());
-canvas.addEventListener('lostpointercapture',()=>{drag=null;});
+canvas.addEventListener('lostpointercapture',cancelPointer);
+// Every committed action is already saved. Never overwrite a restore from pagehide.
+function suspend(){drag=null;cachedDrag=null;}
+window.addEventListener('pagehide',suspend);
+document.addEventListener?.('visibilitychange',()=>{
+ if(document.hidden)suspend();
+ else if(special?.mode==='Daily'&&special.day!==dayNumber())startSpecial('Daily');
+ else if(!playing)updateHome();
+});
+if(nativeApp)void App.addListener('backButton',()=>{
+ if(requiredUpdate||adOpen)return;
+ const modal=document.querySelector<HTMLDialogElement>('dialog[open]');
+ if(modal&&modal.id!=='finish')modal.close();
+ else if(playing)showHome();
+ else void App.minimizeApp();
+});
 window.addEventListener('resize',resize);window.visualViewport?.addEventListener('resize',resize);
 if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>{resize();guideKey='';refreshGuide();}).observe(document.querySelector('.canvaswrap')!);
 update();updateHome();

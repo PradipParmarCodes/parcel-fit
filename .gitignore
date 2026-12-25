@@ -11,3 +11,4 @@ work/npm-cache/
 *.keystore
 
 parcel-league.sqlite*
+.wrangler/

@@ -16,7 +16,7 @@ export type AdMode = 'auto' | 'off' | 'test' | 'google';
 export type NextAdContext = {firstClear: boolean;allComplete: boolean;completedCount?: number;now?: number;force?: boolean};
 
 /** Keep interruptions predictable: only milestone clears can open an interstitial. */
-export const firstInterstitialLevel=5;
+export const firstInterstitialLevel=15;
 export const interstitialEveryLevels=5;
 
 type AdDocument = Pick<Document, 'getElementById'>;
@@ -60,7 +60,7 @@ export class GameAds {
  shouldShowNext(context:NextAdContext,available=this.mode!=='off'): boolean {
   if(!available||!context.firstClear||context.allComplete)return false;
   if(context.force)return true;
-  if(this.mode==='test')return true;
+  if(this.mode==='test'&&context.completedCount===undefined)return true;
   const completedCount=context.completedCount??0;
   if(completedCount<firstInterstitialLevel||completedCount%interstitialEveryLevels!==0)return false;
   const now=context.now??Date.now();
@@ -119,7 +119,8 @@ export class GameAds {
   if(type==='reward'){
    config.beforeReward=showAd=>this.showRewardPrompt(showAd,finish);
    config.adDismissed=()=>{};
-   config.adViewed=onViewed;
+   let paid=false;
+   config.adViewed=()=>{if(!paid&&!finished){paid=true;onViewed();}};
   }
   // A blocked provider must never trap the player behind a disabled Continue button.
   fallbackTimer=setTimeout(finish,12_000);

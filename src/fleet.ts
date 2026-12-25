@@ -11,7 +11,7 @@ export const fleet=[
  truck(25,'Heavy Truck','#bb671e','#ffca56','🚧','Steel beams and industrial ducts','#d1d5d7'),
  truck(50,'Ice Truck','#257f9d','#b3f6ff','❄️','Carved ice blocks','#d9f7ff'),
  truck(75,'Farm Truck','#658436','#b5d660','🌾','Hay bales, tomato vines and produce crates','#ead3a3'),
- truck(100,'Fire Truck','#bb302b','#ff8460','🚒','Ladders and linked fire pipes','#cdd8df'),
+ truck(100,'Fire Truck','#bb302b','#ff8460','🚒','Ladders, hose reels and linked pipes','#cdd8df'),
  truck(125,'Ambulance','#087d87','#fcfcf2','✚','Stretchers, splints and first aid kits','#ddf1f2'),
  truck(150,'Racing Truck','#b12b4d','#fb9687','🏁','Axles, suspension arms and racing toolboxes','#cfd4dd'),
  truck(200,'Food Truck','#bd5734','#ffc780','🍕','Bread and boxed pizzas','#ffe4b9'),
@@ -91,7 +91,13 @@ function paint(ctx:CanvasRenderingContext2D,t:Truck,id:number,shape:Cell[]){
  function stroke(a:number,b:number,c:number,d:number,width:number,color:string){
   ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,d);ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke();
  }
- if(rail){
+ if(fire&&shape.length===4&&shape.every(([x,y])=>x<2&&y<2)){
+  // A square rack holds a coiled hose, with a brass nozzle on the right.
+  for(const [radius,color] of [[.81,'#402e2a'],[.73,'#ffba48'],[.62,'#802321'],[.51,'#ff6850'],[.4,'#902820'],[.29,'#ffe3ac'],[.17,'#543833']] as const){
+   ctx.beginPath();ctx.arc(1,1,radius,0,2*Math.PI);ctx.fillStyle=color;ctx.fill();
+  }
+  stroke(1.6,1.3,1.6,1.74,.19,'#51382a');stroke(1.6,1.35,1.6,1.7,.1,'#ffdf75');
+ }else if(rail){
   if(shape.every(([a])=>a===shape[0][0])){ctx.translate(1,0);ctx.rotate(Math.PI/2);}
   for(let k=.2;k<shape.length;k+=.36)stroke(k,.28,k,.72,.083,'#475454');
   for(const b of [.24,.76]){

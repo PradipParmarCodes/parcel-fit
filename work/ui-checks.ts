@@ -243,7 +243,7 @@ async function run(width:number,touch=false,reduced=false,height=width<761?780:8
  element('levels-close').click();element('home-play').click();
  // The actual Hint button must also recover the screenshot's dead end.
  read('game.index=3;game.restart();motion=null;drag=null;game.set(3,{x:0,y:0,r:0});game.set(2,{x:0,y:2,r:1});game.set(4,{x:3,y:2,r:0});selected=-1;update()');
- assert(read('deadEnd'));render();if(nativeCanvas)writeFileSync(`work/board-${width}-level4.png`,nativeCanvas.toBuffer('image/png'));element('hint-button').click();assert(!read('deadEnd'));assert(read('solve(game.level,game.state)!==null'));
+ assert(read('deadEnd'));render();if(nativeCanvas)writeFileSync(`work/board-${width}-level4.png`,nativeCanvas.toBuffer('image/png'));element('hint-button').click();assert(read('pending'));element('apply-hint').click();assert(!read('deadEnd'));assert(read('solve(game.level,game.state)!==null'));
  element('undo').click();assert(read('deadEnd'));
  // All level packings survive selecting another delivery and coming back.
 
@@ -264,10 +264,10 @@ async function run(width:number,touch=false,reduced=false,height=width<761?780:8
  listeners.get('world-map-sheet:click')!({target:{closest:()=>({dataset:{worldStop:'69'},disabled:false})}});
  assert.equal(read('game.index'),0);assert(element('world-map-dialog').open);
  element('map-close').click();element('home-play').click();
- element('hint-button').click();assert(read('hintedAttempts[game.index]'));
+ element('hint-button').click();assert(read('pending'));element('apply-hint').click();assert(read('hintedAttempts[game.index]'));
  element('restart').click();assert(read('hintedAttempts[game.index]'),'Restart must not erase hint usage');
  element('undo').click();assert(read('hintedAttempts[game.index]'));
- let hints=0;while(!read('game.complete')&&hints++<10)element('hint-button').click();
+ let hints=0;while(!read('game.complete')&&hints++<10){element('hint-button').click();element('apply-hint').click();}
  assert.equal(read('activeAttempt.hints'),freeHintsFor(read('game.level')),'A delivery must have a finite hint budget');assert(element('hint-button').disabled);
  if(!read('game.complete'))read('game.state=structuredClone(game.level.solution);activeAttempt.placements=game.level.parcels.length;lastComplete=false;update()');
  assert(read('game.complete'));assert.match(element('finish-message').textContent,/Level 2 unlocked/);

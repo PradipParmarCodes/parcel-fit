@@ -16,7 +16,7 @@ export const leagueFor=(stars:number)=>leagues[[0,5,15,30,60,90,150].filter(n=>s
 export type Move=[number,Placement];
 export type Run={level:number;moves:Move[]};
 export type Score={name:string;stars:number;clears:number;mine:boolean;rank:number};
-export type Board={rows:Score[];count:number;best:number|null;teams:{name:string;average:number}[]};
+export type Board={team?:number;rows:Score[];count:number;best:number|null;teams:{name:string;average:number}[]};
 export function verify(run:Run){
  const {level,moves}=run;
  if(!Number.isInteger(level)||!levels[level]||!Array.isArray(moves)||moves.length>200)return null;

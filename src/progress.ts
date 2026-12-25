@@ -1,9 +1,10 @@
+import {recoverCells,session,type Session} from './session';
 import {levels,valid,type Level,type Placement} from './engine';
 import {levelSpecs} from './levels';
 import {emptyAttempt,normalizeAttempt,type AttemptStats} from './stars';
 export type Guide='drag'|'rotate'|'done';
-export const saveVersion=2;
-export type Progress={version:typeof saveVersion;index:number;state:Placement[];completed:boolean[];guide:Guide;packings:Placement[][];legacyPostcards?:boolean[];hintedAttempts?:boolean[];hintFreeClears?:boolean[];bestStars?:number[];attempts?:AttemptStats[]};
+export const saveVersion=3;
+export type Progress={version:typeof saveVersion;index:number;state:Placement[];completed:boolean[];guide:Guide;packings:Placement[][];legacyPostcards?:boolean[];hintedAttempts?:boolean[];hintFreeClears?:boolean[];bestStars?:number[];attempts?:AttemptStats[];session?:Session};
 export const saveKey='parcel-fit-progress-v1';
 
 function isSavedPlacement(p:Placement):boolean{
@@ -28,25 +29,28 @@ function restorePacking(index:number,saved:unknown,completed:boolean,version:num
 export function decodeProgress(raw:string|null):Progress|null{
  try{
   if(!raw)return null;const data=JSON.parse(raw);
-  if((data?.version!==1&&data?.version!==saveVersion)||!Number.isInteger(data.index)||data.index<0||data.index>=levels.length)return null;
+  if(![1,2,saveVersion].includes(data?.version)||!Array.isArray(data.completed))return null;
+  if(!Number.isInteger(data.index)||data.index<0||data.index>=levels.length)data.index=0;
   const completed=Array.from({length:levels.length},(_,i)=>data.completed?.[i]===true);
-  const state=restorePacking(data.index,data.state,completed[data.index],data.version);
-  if(!state)return null;
+  const state=restorePacking(data.index,data.state,completed[data.index],data.version)
+    ??recoverCells(levels[data.index],data.state??data.packings?.[data.index]);
   const packings=levels.map((level,index)=>index===data.index?state:
-   restorePacking(index,data.packings?.[index],completed[index],data.version)??level.parcels.map(()=>null));
+   restorePacking(index,data.packings?.[index],completed[index],data.version)??recoverCells(level,data.packings?.[index]));
+  packings.forEach((packing,index)=>{if(!completed[index]&&packing.every(Boolean))packing[packing.length-1]=null;});
   const legacyPostcards=Array.isArray(data.legacyPostcards)?data.legacyPostcards.map((value:unknown)=>value===true):undefined;
   // Older saves have no hint history. Only an empty truck is known to be unassisted.
   const hintedAttempts=packings.map((packing,index)=>Array.isArray(data.hintedAttempts)?data.hintedAttempts[index]===true:packing.some(Boolean));
   const hintFreeClears=completed.map((finished,index)=>finished&&data.hintFreeClears?.[index]===true);
   const bestStars=levels.map((_,index)=>Number.isInteger(data.bestStars?.[index])?Math.max(0,Math.min(3,data.bestStars[index])):0);
   const attempts=levels.map((_,index)=>Array.isArray(data.attempts)?normalizeAttempt(data.attempts[index]):emptyAttempt());
-  return {version:saveVersion,index:data.index,state,completed,packings,legacyPostcards,hintedAttempts,hintFreeClears,bestStars,attempts,guide:['drag','rotate','done'].includes(data.guide)?data.guide:'drag'};
+  return {version:saveVersion,session:session(levels[data.index],data.session),index:data.index,state,completed,packings,legacyPostcards,hintedAttempts,hintFreeClears,bestStars,attempts,guide:['drag','rotate','done'].includes(data.guide)?data.guide:'drag'};
  }catch{return null;}
 }
 export function readProgress():Progress|null{
  try{
   const raw=localStorage.getItem(saveKey);
   const result=decodeProgress(raw);
+  if(!result)return decodeProgress(localStorage.getItem(saveKey+".previous"));
   if(result&&raw&&JSON.parse(raw).completed?.length<levels.length){
    try{localStorage.setItem(saveKey+'-pre'+levels.length,raw);}catch{/* Existing progress still loads. */}
   }
@@ -58,6 +62,10 @@ export function writeProgress(progress:Progress){
   // Omit hundreds of unused layouts and empty counters from synchronous WebView storage.
   const packings=progress.packings.map(layout=>layout.some(Boolean)?layout:null);
   const attempts=progress.attempts?.map(stats=>stats&&Object.values(stats).some(Boolean)?stats:null);
-  localStorage.setItem(saveKey,JSON.stringify({...progress,packings,attempts}));
+  const value=JSON.stringify({...progress,packings,attempts});
+  const previous=localStorage.getItem(saveKey);
+  if(value===previous)return;
+  localStorage.setItem(saveKey,value);
+  localStorage.setItem(saveKey+'.previous',value);
  }catch{/* Playing still works when browser storage is unavailable. */}
 }

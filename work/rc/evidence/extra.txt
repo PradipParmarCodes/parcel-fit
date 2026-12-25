@@ -1,0 +1,5 @@
+PASS 123 bonus boards, original campaign intact, daily calendar, missions and coin bonuses
+Worker scores, scopes, ties, backup and erasure passed
+PASS 1000 placement masks, scoring, fleet, daily rewards, weekly rivals
+PASS local league: auth, replay validation, ties, deduplication, ranks, regional teams, backup, deletion
+PASS smart snap, rotated tap coverage and legal gaps across 1000 boards, repair, fallback, date rollover, bounded undo, early ads and duplicate callbacks

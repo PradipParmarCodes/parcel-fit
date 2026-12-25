@@ -67,7 +67,7 @@ export class NativeAds {
 
  private async initializeOnce():Promise<boolean>{
   try{
-   try{this.testing=this.testing||(await NativeBuild.getBuildInfo()).debug;}catch{}
+   try{this.testing=this.testing||(await NativeBuild.getBuildInfo()).debug;}catch{this.testing=true;}
    const consent=await AdMob.requestConsentInfo();
    this.options.privacyRequired(consent.privacyOptionsRequirementStatus==='REQUIRED');
    const result=consent.isConsentFormAvailable&&consent.status==='REQUIRED'?await AdMob.showConsentForm():consent;
@@ -103,7 +103,7 @@ export class NativeAds {
   }
    if(!this.wantsBanner)return;
    await AdMob.showBanner({
-    adId:bannerId,
+    adId:this.testing?'ca-app-pub-3940256099942544/9214589741':bannerId,
     adSize:BannerAdSize.ADAPTIVE_BANNER,
     position:BannerAdPosition.BOTTOM_CENTER,
     isTesting:this.testing,
@@ -147,7 +147,7 @@ export class NativeAds {
  async showRewarded():Promise<boolean>{
   if(!await this.initialize())return false;
   try{
-   await AdMob.prepareRewardVideoAd({adId:rewardedId,isTesting:this.testing});
+   await AdMob.prepareRewardVideoAd({adId:this.testing?'ca-app-pub-3940256099942544/5224354917':rewardedId,isTesting:this.testing});
    let finish!:(earned:boolean)=>void;
    const dismissed=new Promise<boolean>(resolve=>{finish=resolve;});
    let earned=false;
@@ -176,7 +176,7 @@ export class NativeAds {
  private async prepareInterstitial():Promise<boolean>{
   if(this.interstitialPrepared)return true;
   if(this.interstitialLoad)return this.interstitialLoad;
-  this.interstitialLoad=AdMob.prepareInterstitial({adId:interstitialId,isTesting:this.testing}).then(()=>{
+  this.interstitialLoad=AdMob.prepareInterstitial({adId:this.testing?'ca-app-pub-3940256099942544/1033173712':interstitialId,isTesting:this.testing}).then(()=>{
    this.interstitialPrepared=true;
    return true;
   }).catch(error=>{

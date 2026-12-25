@@ -1,0 +1,10 @@
+PASS layout 320 420
+PASS layout 320 568
+PASS layout 390 844
+PASS layout 844 390
+PASS layout 768 1024
+PASS layout 1280 760
+PASS hint, daily and campaign resume, undo and restart
+PASS Hindi
+PASS pointercancel
+PASS offline in-session

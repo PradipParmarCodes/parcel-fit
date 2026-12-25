@@ -1,0 +1,4 @@
+offline true scale 2
+PASS Android Back
+PASS background resume
+PASS Android force stop, relaunch, daily recovery and undo

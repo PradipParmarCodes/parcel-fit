@@ -1,0 +1,16 @@
+{
+  "name": "parcel-fit-league",
+  "main": "server/worker.ts",
+  "compatibility_date": "2025-06-01",
+  "workers_dev": true,
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "parcel-fit-league",
+    "database_id": "f9b34bdd-79fc-4f4b-a702-954ce742d3c2",
+    "migrations_dir": "server/migrations"
+  }],
+  "ratelimits": [
+    {"name":"JOINS","namespace_id":"38120","simple":{"limit":6,"period":60}},
+    {"name":"REQUESTS","namespace_id":"38121","simple":{"limit":120,"period":60}}
+  ]
+}
